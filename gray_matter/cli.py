@@ -156,6 +156,7 @@ def _send_ipc(data: dict, timeout: float = IPC_TIMEOUT,
 def _send_raw(data: dict, timeout: float, connect_timeout: "float | None" = None) -> dict:
     payload = json.dumps(data).encode("utf-8")
     length = struct.pack("!I", len(payload))
+    connected = False
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             # `connect_timeout` is OPT-IN. On Windows a refused connection to
@@ -166,6 +167,7 @@ def _send_raw(data: dict, timeout: float, connect_timeout: "float | None" = None
             # graph. Waiting 2 s is the cheaper failure there.
             s.settimeout(min(timeout, connect_timeout) if connect_timeout else timeout)
             s.connect((GRAY_MATTER_HOST, resolve_port()))
+            connected = True
             s.settimeout(timeout)
             s.sendall(length + payload)
             hdr = _recv_exact(s, 4)
@@ -180,8 +182,17 @@ def _send_raw(data: dict, timeout: float, connect_timeout: "float | None" = None
             resp_data = _recv_exact(s, resp_len)
             if not resp_data:
                 return {"error": "incomplete response"}
-            return json.loads(resp_data.decode("utf-8"))
-    except (ConnectionRefusedError, TimeoutError, OSError) as e:
+            resp = json.loads(resp_data.decode("utf-8"))
+            # "alive": the daemon is there and this is ITS answer (a tool error,
+            # a slow call). A gateway must not fall back to local workers on it:
+            # that made a second writer with a stale graph (02/12: a paused
+            # NeuRAG's error, then a fact one writer never saw, linked as missing).
+            if isinstance(resp, dict) and "error" in resp and resp["error"] != "unauthorized":
+                resp["alive"] = True
+            return resp
+    except TimeoutError as e:
+        return {"error": str(e), **({"alive": True} if connected else {})}
+    except (ConnectionRefusedError, OSError) as e:
         return {"error": str(e)}
     except (struct.error, UnicodeDecodeError, json.JSONDecodeError) as e:
         return {"error": f"malformed response: {e}"}

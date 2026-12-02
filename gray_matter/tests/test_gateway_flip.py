@@ -99,6 +99,44 @@ def test_prewarm_dismisses_local_workers_when_daemon_appears(monkeypatch):
     assert dismissed, "daemon apparso: i worker locali vanno dismessi, non lasciati sul DB"
 
 
+def test_a_daemon_error_is_the_answer_never_a_local_fallback(monkeypatch):
+    """02/12: a gateway older than the NeuRAG pause asked the daemon for NeuRAG,
+    read the 'paused' error as 'daemon down', spawned local workers and stored a
+    fact there; the daemon's graph never saw it ('no fact #31aa9abb to link to').
+    Only an unreachable daemon may send a gateway to its own workers."""
+    pytest.importorskip("mcp")
+    import threading
+    from gray_matter import cli, server
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def _answer_once():
+        conn, _ = srv.accept()
+        with conn:
+            n = int.from_bytes(cli._recv_exact(conn, 4), "big")
+            cli._recv_exact(conn, n)
+            body = json.dumps({"error": "neurag is paused"}).encode()
+            conn.sendall(len(body).to_bytes(4, "big") + body)
+    threading.Thread(target=_answer_once, daemon=True).start()
+    monkeypatch.setattr(cli, "GRAY_MATTER_HOST", "127.0.0.1")
+    monkeypatch.setattr(cli, "resolve_port", lambda: port)
+    assert cli._send_raw({"action": "call"}, 5) == {"error": "neurag is paused", "alive": True}
+    srv.close()
+    refused = cli._send_raw({"action": "call"}, 5)          # nobody listens now
+    assert "error" in refused and "alive" not in refused
+
+    monkeypatch.setattr(server, "_daemon_reachable", lambda: True)
+    monkeypatch.setattr(server, "_send_ipc", lambda *a, **k: {"error": "neurag is paused", "alive": True})
+    spawned = []
+    monkeypatch.setattr(server, "_worker_for", lambda n: spawned.append(n))
+    with pytest.raises(RuntimeError, match="paused"):
+        asyncio.run(server._call_server_async("neurag", "knowledge_query", {}))
+    assert spawned == [], "the daemon answered: no second writer"
+
+
 def test_daemon_prewarms_its_workers():
     """The daemon owns the shared workers but never warmed them: the first hook
     recall paid the model load (2.59 s measured, hook timeout 2.5 s) and the

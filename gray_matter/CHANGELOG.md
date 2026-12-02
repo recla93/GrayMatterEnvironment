@@ -1,5 +1,13 @@
 # Changelog — Gray Matter
 
+## Unreleased
+- **A daemon's error is the answer, never a reason to go local.** The gateway
+  took any IPC error for "daemon down" and spawned its own Neuron/NeuRAG
+  workers: a tool error (a paused NeuRAG) put a second writer, with its own
+  in-memory graph, on the same DB, and a fact stored there was "missing" to
+  the daemon. Now an error the daemon sent, or a timeout after connecting,
+  goes to the client; only a refused connection falls back.
+
 ## 1.11.0 (2026-11-27)
 - **Known limitations.**
   - *OpenCode sessions work in the inbox.* Its plugin runs the memory hook

@@ -876,6 +876,10 @@ async def _via_daemon(payload: dict, timeout: float = 60.0):
         resp = await loop.run_in_executor(None, lambda: _send_ipc(payload, timeout))
     except Exception:  # noqa: BLE001
         return None
+    if isinstance(resp, dict) and resp.get("alive"):
+        # The daemon answered (or is busy): its error is the answer. Falling
+        # back here put a second writer, with its own stale graph, on the DB.
+        raise RuntimeError(resp["error"])
     if not isinstance(resp, dict) or "error" in resp:
         # A refused connection means the daemon died mid-flight -> fall back and
         # stop probing for a bit. An "unauthorized" is NOT transient: still fall
