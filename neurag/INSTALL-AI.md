@@ -2,6 +2,12 @@
 
 > Instructions for an AI agent asked to install NeuRAG.
 
+**NeuRAG is paused** (2026-12-02): do not install it. The models did not use
+the knowledge base and its worker cost ~700 MB; the code stays here and comes
+back once it earns its place. Its installer stops with a notice. Tell the user,
+and offer the suite (Gray Matter + Neuron) instead: `../gray_matter/INSTALL-AI.md`
+in the umbrella repo, or the Neuron repository.
+
 **Inside the umbrella repo** (`gray_matter/` and `neuron/` sit next to this
 folder): stop here and follow `../gray_matter/INSTALL-AI.md`. It covers every
 combination of the suite.

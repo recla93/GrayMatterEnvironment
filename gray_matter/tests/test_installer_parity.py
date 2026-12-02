@@ -265,19 +265,23 @@ def test_a_reinstall_keeps_the_memorys_model(project, suffix):
 
 
 @pytest.mark.parametrize("suffix", [".ps1", ".sh"])
-def test_gm_installs_neurag_only_on_request_or_upgrade(suffix):
-    """Since 2026-11-24 the default suite is GM + Neuron: NeuRAG helps only
-    with project documents kept outside the repository (ADR-023). Both GM
-    installers gate it on GM_WITH_NEURAG, an existing NeuRAG in the venv (an
-    upgrade never drops it) or NeuRAG's own installer calling; GM_NO_NEURAG
-    still wins, and the old opt-out test must not be the gate any more."""
+def test_gm_installs_neurag_only_when_a_developer_asks(suffix):
+    """NeuRAG is paused since 2026-12-02 (the models did not use it, ~700 MB a
+    worker): no choice, no install, not even on an upgrade of a venv that has
+    it. GM_WITH_NEURAG=1 is the developer's switch; GM_NO_NEURAG still wins."""
     src = _read("gray_matter", suffix)
     want = "$WantNeurag" if suffix == ".ps1" else '"$WANT_NEURAG" = "1"'
-    venv_probe = r"Scripts\neurag.exe" if suffix == ".ps1" else "$VENV/bin/neurag"
-    for token in ("GM_WITH_NEURAG", "GM_NO_NEURAG", venv_probe, want):
+    for token in ("GM_WITH_NEURAG", "GM_NO_NEURAG", want, "PAUSED"):
         assert token in src, f"gray_matter/install{suffix}: missing {token!r}"
-    old_gate = "-not $env:GM_NO_NEURAG) {" if suffix == ".ps1" else '[ -z "${GM_NO_NEURAG:-}" ]; then\n        NEURAG_DIR'
-    assert old_gate not in src, f"gray_matter/install{suffix}: NeuRAG still installed by default"
+    venv_probe = "neurag.exe" if suffix == ".ps1" else "$VENV/bin/neurag"
+    assert venv_probe not in src, f"gray_matter/install{suffix}: an upgrade still keeps NeuRAG"
+
+
+@pytest.mark.parametrize("suffix", [".ps1", ".sh"])
+def test_neurag_own_installer_stops_while_paused(suffix):
+    src = _read("neurag", suffix)
+    gate = src.index("NeuRAG is paused")
+    assert "GM_WITH_NEURAG" in src[:gate + 200] and "exit 0" in src[gate:gate + 400], suffix
 
 
 def test_gm_ps1_upgrades_a_different_version_without_the_interview():

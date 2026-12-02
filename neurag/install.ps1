@@ -12,6 +12,17 @@ param([switch]$Force, [switch]$Clear, [string]$EmbedModel = "")
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
+# PAUSED since 2026-12-02: the models did not use NeuRAG and its worker cost
+# ~700 MB, so the suite is Gray Matter + Neuron. The code stays here and comes
+# back once it earns its place. GM_WITH_NEURAG=1 = a developer installs it anyway.
+if ($env:GM_WITH_NEURAG -ne "1") {
+    Write-Host ""
+    Write-Host "  NeuRAG is paused: it is not installed for now."
+    Write-Host "  Install the suite (Gray Matter + Neuron) from the neuron or gray_matter folder."
+    Write-Host "  Developers: set `$env:GM_WITH_NEURAG=1 and run this again."
+    exit 0
+}
+
 # 0) Parse flags. Default: install with GM (gateway mode). --no-gm = standalone.
 $WantGm = $true; $Mode = "gateway"
 foreach ($a in $args) {

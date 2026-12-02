@@ -16,8 +16,8 @@ also live on their own, and you can install any of them from there. What you
 cannot do is develop them there: see [Where the code lives](#where-the-code-lives).
 
 > **AI agent asked to install this?** Read [gray_matter/INSTALL-AI.md](gray_matter/INSTALL-AI.md)
-> first. Ask the user which combination they want (Neuron + GM, the default;
-> the full suite with NeuRAG; NeuRAG + GM; or one tool alone) before running any installer.
+> first. Ask the user which combination they want (Neuron + GM, the default, or
+> Neuron alone) before running any installer. NeuRAG is paused for now.
 
 ---
 
@@ -29,11 +29,13 @@ Gray Matter is a **Model Context Protocol (MCP)** ecosystem that gives AI agents
 | Component | Version | Role | Learns? |
 |---|---|---|---|
 | [**Neuron**](neuron/) | [![Neuron](https://img.shields.io/badge/v7.0.0-7c8cff?style=flat-square)](neuron/) | Semantic memory of typed facts (decisions, fixes, ideas, the user and their habits), indexed by a concept graph — salience, trust, decay | Yes |
-| [**NeuRAG**](neurag/) | [![NeuRAG](https://img.shields.io/badge/v1.9.2-7c8cff?style=flat-square)](neurag/) | Hierarchical knowledge base of your documents — dated chunks, auto-ingest, history archive | No — permanent vault |
+| [**NeuRAG**](neurag/) | [![NeuRAG](https://img.shields.io/badge/v1.9.2-7c8cff?style=flat-square)](neurag/) | **Paused** (2026-12-02): not installed for now. Hierarchical knowledge base of your documents — dated chunks, auto-ingest, history archive | No — permanent vault |
 | [**Gray Matter**](gray_matter/) | [![Gray Matter](https://img.shields.io/badge/v1.11.0-7c8cff?style=flat-square)](gray_matter/) | Gateway/orchestrator — routes, caches, bridges, memory hooks, control center | Bridges only |
 
-**Model:** MCP clients register ONLY `gray-matter` (the gateway). Neuron and
-NeuRAG run as GM-managed workers. Each can also run standalone.
+**Model:** MCP clients register ONLY `gray-matter` (the gateway). Neuron runs
+as a GM-managed worker, and can also run standalone. NeuRAG is paused: the
+models did not use it and its worker cost ~700 MB; the code stays here, and the
+installers neither offer nor install it until it earns its place again.
 
 ---
 

@@ -497,3 +497,167 @@ def test_only_the_ids_that_close_a_fact_count_as_shown():
                   "profile: [habit] h + #66666666 | [procedure] steps (gate) #88888888 "
                   "· 1) fix [proven #99999999]\n</recalled-memory>", seen)
     assert seen == {"11111111", "33333333", "44444444", "55555555", "66666666", "88888888", "99999999"}
+
+
+def _voting(srv, monkeypatch, votes: dict):
+    """pre_turn answers with Neuron's ctx vote for the messages in `votes`."""
+    seen = []
+    fake = srv._call_server_async
+
+    async def spy(server, tool, args):
+        if tool == "pre_turn":
+            seen.append(dict(args))
+            v = votes.get(args["topic"])
+            return "[neuron] ctx=inbox" + (f"\nctx-vote: {v} 0.61" if v and args.get("ctx_vote") else "") + "\nfacts: x"
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+    srv._CTX_CHECK.clear()
+    srv._CTX_AUTO.clear()
+    srv._INBOX_SAVED.clear()
+    if srv._project_scope("") == "":           # no projects.json here: a folder-less session is in the inbox
+        monkeypatch.setattr(srv, "_project_scope", lambda cwd: "inbox")
+    return seen
+
+
+def test_the_ctx_check_moves_an_inbox_session_by_itself(srv, monkeypatch):
+    """2026-12-02: who opens a client outside any project folder (a person who
+    does not write code, a chat in the home folder) starts in the inbox; when
+    the first messages keep matching one project and no other, the daemon
+    switches the session itself: live, qwen9b ignored a proposal on 4 turns."""
+    msgs = ["primo messaggio sul layer di rischio", "secondo messaggio sul rischio",
+            "terzo messaggio sul rischio", "quarto messaggio sul rischio"]
+    seen = _voting(srv, monkeypatch, {m: "arbor" for m in msgs})
+    outs = [asyncio.run(srv._hook_recall(m, "s1", cwd="")) for m in msgs]
+    assert all("ctx-vote" not in o for o in outs), "the vote line is Gray Matter's, never the model's"
+    assert "ctx check" not in outs[0], "one vote is not enough"
+    assert outs[1].startswith("[neuron] ctx=arbor\nctx check: this conversation is about the project "
+                              "'arbor' (2 of the first 2 messages)"), outs[1]
+    assert "switch_context('inbox')" in outs[1], "the user can undo it"
+    assert all("ctx check" not in o for o in outs[2:]), "said once per session"
+    assert [a.get("_scope") for a in seen[2:]] == ["arbor", "arbor"], "the next messages recall the project"
+    assert srv._LAST_HOOK_SCOPE[0] == "arbor", "and the model's store_turn saves there"
+    assert [bool(a.get("ctx_vote")) for a in seen] == [True, True, False, False], "no vote once decided"
+
+
+def test_split_votes_ask_the_user_instead(srv, monkeypatch):
+    """Low confidence: the messages point at two projects. The model asks."""
+    msgs = ["primo messaggio sul layer di rischio", "secondo messaggio su qwen",
+            "terzo messaggio sul rischio"]
+    _voting(srv, monkeypatch, {msgs[0]: "arbor", msgs[1]: "qwen", msgs[2]: "arbor"})
+    outs = [asyncio.run(srv._hook_recall(m, "s1", cwd="")) for m in msgs]
+    assert "Ask the user whether they are working on 'arbor'" in outs[2], outs[2]
+    assert outs[2].startswith("[neuron] ctx=inbox\n"), "nothing moved"
+    assert "s1" not in srv._CTX_AUTO
+
+
+def test_a_project_session_is_asked_never_moved(srv, monkeypatch):
+    """In a project folder the folder is a strong signal: a question, no switch."""
+    monkeypatch.setattr(srv, "_project_scope", lambda cwd: "graymatter" if cwd else "inbox")
+    msgs = ["primo messaggio sul layer di rischio", "secondo messaggio sul rischio"]
+    _voting(srv, monkeypatch, {m: "arbor" for m in msgs})
+    outs = [asyncio.run(srv._hook_recall(m, "s1", cwd="D:/gm")) for m in msgs]
+    assert "Ask the user whether they are working on 'arbor'" in outs[1], outs[1]
+    assert "s1" not in srv._CTX_AUTO
+
+
+def test_the_move_takes_the_inbox_facts_written_since_the_session_began(srv, monkeypatch):
+    calls = []
+    msgs = ["primo messaggio sul layer di rischio", "secondo messaggio sul rischio"]
+    _voting(srv, monkeypatch, {m: "arbor" for m in msgs})
+    fake = srv._call_server_async
+
+    async def spy(server, tool, args):
+        if tool == "move_facts":
+            calls.append(args)
+            return '{"moved": []}'
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+    srv._INBOX_SAVED[:] = [(0.0, "00000000")]          # another, older session's fact
+    asyncio.run(srv._hook_recall(msgs[0], "s1", cwd=""))
+    srv._note_inbox_save("Turn 3 saved.\nfacts: 2 saved — #aaaaaaaa fact, #bbbbbbbb idea\n"
+                         "saved in 'inbox' (no project here): pass context=...")
+    srv._note_inbox_save("facts: 1 saved — #cccccccc fact\nsaved in 'qwen'")
+    asyncio.run(srv._hook_recall(msgs[1], "s1", cwd=""))
+    assert calls == [{"facts": ["aaaaaaaa", "bbbbbbbb"], "source": "inbox", "target": "arbor"}], calls
+
+
+def test_files_written_in_one_project_move_an_inbox_session(srv, monkeypatch):
+    """A CLI opened in System32 starts in the inbox; the files its turn WRITES
+    say where it works, with certainty: one project moves it, two decide nothing,
+    and a project folder or a session already moved is never touched."""
+    def scope(p):
+        p = str(p).replace("\\", "/").lower()
+        return "graymatter" if p.startswith("d:/gme") else "qwen" if p.startswith("x:/qwn") else "inbox"
+    monkeypatch.setattr(srv, "_project_scope", scope)
+    moves = []
+
+    async def move(session, target):
+        moves.append((session, target))
+        srv._CTX_AUTO[session] = target
+    monkeypatch.setattr(srv, "_ctx_move", move)
+    srv._CTX_CHECK.clear(); srv._CTX_AUTO.clear()
+    sys32 = "C:/Windows/System32"
+    go = lambda s, cwd, paths: asyncio.run(srv._ctx_from_paths(s, cwd, paths))
+    assert go("s2", sys32, ["D:/gme/a.py", "X:/qwn/b.py"]) == ""      # two projects: no certainty
+    assert go("s3", "D:/gme", ["X:/qwn/b.py"]) == ""                  # a project folder decides
+    assert go("s4", sys32, ["C:/Users/x/notes.txt"]) == ""           # nothing of a project
+    assert go("s1", sys32, ["D:\\GME\\neuron\\x.py", "D:/gme/y.py"]) == "graymatter"
+    assert srv._CTX_CHECK["s1"][2], "the word vote stops: the files already decided"
+    assert go("s1", sys32, ["X:/qwn/b.py"]) == "", "moved once, then the session is where it is"
+    assert moves == [("s1", "graymatter")]
+
+
+def test_the_path_vote_resolves_a_file_through_its_folder(srv, monkeypatch, tmp_path):
+    """Live 02/12 the first version voted nothing: projects.resolve takes only
+    existing directories, and a written path is a file."""
+    from gray_matter import projects as P
+    proj = tmp_path / "gme"
+    (proj / "work").mkdir(parents=True)
+    pj = tmp_path / "projects.json"
+    pj.write_text(json.dumps({"paths": {str(proj): "graymatter"}}), encoding="utf-8")
+    monkeypatch.setattr(srv, "_project_scope", lambda cwd: P.session_context(cwd, pj))
+    moved = []
+
+    async def move(session, target):
+        moved.append(target)
+    monkeypatch.setattr(srv, "_ctx_move", move)
+    srv._CTX_CHECK.clear(); srv._CTX_AUTO.clear()
+    out = asyncio.run(srv._ctx_from_paths("s1", str(tmp_path), [str(proj / "work" / "new.txt")]))
+    assert (out, moved) == ("graymatter", ["graymatter"])
+
+
+def test_the_stop_hook_reads_only_the_files_the_last_turn_wrote():
+    from gray_matter import memhook
+    tool = lambda name, **inp: {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": name, "input": inp}]}}
+    user = {"type": "user", "message": {"content": "next"}}
+    entries = [tool("Write", file_path="D:/old.py"), user,
+               tool("Read", file_path="D:/guide.md"), tool("Edit", file_path="D:/gme/a.py"),
+               tool("NotebookEdit", notebook_path="D:/gme/n.ipynb"), tool("Edit", file_path="D:/gme/a.py")]
+    assert memhook.written_paths(entries) == ["D:/gme/a.py", "D:/gme/n.ipynb"]
+
+
+def test_the_ctx_check_stops_after_the_first_turns(srv, monkeypatch):
+    monkeypatch.setattr(srv, "CTX_CHECK_TURNS", 2)
+    msgs = [f"messaggio numero {i} del tutto generico" for i in range(4)]
+    seen = _voting(srv, monkeypatch, {msgs[1]: "arbor", msgs[3]: "arbor"})
+    outs = [asyncio.run(srv._hook_recall(m, "s1")) for m in msgs]
+    assert [bool(a.get("ctx_vote")) for a in seen] == [True, True, False, False]
+    assert all("ctx check" not in o for o in outs)
+
+
+def test_a_vote_for_the_session_own_project_is_no_proposal(srv, monkeypatch):
+    monkeypatch.setattr(srv, "_project_scope", lambda cwd: "arbor" if cwd else "inbox")
+    msgs = ["primo messaggio sul layer di rischio", "secondo messaggio sul rischio"]
+    _voting(srv, monkeypatch, {m: "arbor" for m in msgs})
+    outs = [asyncio.run(srv._hook_recall(m, "s1", cwd="D:/arbor")) for m in msgs]
+    assert all("ctx check" not in o for o in outs)
+
+
+def test_the_chosen_context_wins_over_the_folder(srv, monkeypatch):
+    """A switch_context the hook saw is the user's choice: the recall follows
+    it, not the folder, and there is nothing left to check."""
+    monkeypatch.setattr(srv, "_project_scope", lambda cwd: "graymatter")
+    seen = _voting(srv, monkeypatch, {})
+    asyncio.run(srv._hook_recall("lavoriamo sui layer di arbor", "s1", cwd="D:/gm", context="Arbor"))
+    assert seen[0]["_scope"] == "arbor" and not seen[0].get("ctx_vote"), seen[0]

@@ -11,6 +11,17 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 
+# PAUSED since 2026-12-02: the models did not use NeuRAG and its worker cost
+# ~700 MB, so the suite is Gray Matter + Neuron. The code stays here and comes
+# back once it earns its place. GM_WITH_NEURAG=1 = a developer installs it anyway.
+if [ "${GM_WITH_NEURAG:-}" != "1" ]; then
+    echo ""
+    echo "  NeuRAG is paused: it is not installed for now."
+    echo "  Install the suite (Gray Matter + Neuron) from the neuron or gray_matter folder."
+    echo "  Developers: GM_WITH_NEURAG=1 sh install.sh"
+    exit 0
+fi
+
 # 0) Parse flags. Default: install with GM (gateway mode). --no-gm = standalone.
 WANT_GM=1; FORCE=0; CLEAR=0; MODE="gateway"; EMBED_MODEL=""; ASSUME_YES=0
 _next_is_model=0

@@ -194,7 +194,7 @@ _tool_calls: dict[str, int] = {}
 # D4 — conversation buffer: gli ultimi topic della sessione. Ogni pulse espande
 # la query NeuRAG col contesto recente (recall migliore su domande incrementali);
 # Neuron non ne ha bisogno (ha già la sua context window interna).
-from collections import deque as _deque
+from collections import Counter, deque as _deque
 _topic_buffer: "_deque[str]" = _deque(maxlen=3)
 
 
@@ -740,6 +740,8 @@ async def _prewarm_workers():
 
 
 def _worker_for(server_name: str):
+    if server_name in paused_subservers():      # never spawned, whoever asks
+        raise RuntimeError(f"{server_name} is paused (GM_WITH_NEURAG=1 brings it back)")
     pkg = {"neurag": "neurag.server", "neuron": "neuron.server"}.get(server_name, server_name + ".server")
     p = _workers.get(server_name)
     if p is None or p.poll() is not None:        # not started, or died -> (re)spawn
@@ -1016,6 +1018,13 @@ async def _ensure_schemas(server) -> None:
 _SUBSERVER_MODULES = {"neuron": "neuron.server", "neurag": "neurag.server"}
 
 
+def paused_subservers() -> set:
+    """Sub-servers the gateway leaves off even when installed. NeuRAG is paused
+    since 2026-12-02: the models did not use it and its worker cost ~700 MB;
+    GM_WITH_NEURAG=1 brings it back (the installers honour the same switch)."""
+    return set() if os.environ.get("GM_WITH_NEURAG") == "1" else {"neurag"}
+
+
 def detect_subservers() -> list[str]:
     """Installed sub-servers importable right now (gateway self-discovery).
 
@@ -1028,6 +1037,7 @@ def detect_subservers() -> list[str]:
         skip = unmanaged_tools()
     except Exception:  # noqa: BLE001 — mai bloccare il bootstrap
         skip = set()
+    skip |= paused_subservers()
     out = []
     for name, mod in _SUBSERVER_MODULES.items():
         if name in skip:
@@ -1454,8 +1464,109 @@ def _session_scoped(name: str, arguments: dict) -> dict:
     return out
 
 
+# Ctx check (2026-12-02): the folder only gives a session its starting context;
+# people who do not write code open a client anywhere. In a session's first
+# CTX_CHECK_TURNS messages Neuron votes for the project each message matches
+# (pre_turn `ctx_vote`). Two votes for one project other than the session's:
+#   - from the inbox, with no vote for any other project: the daemon switches
+#     the session itself and the facts it already wrote there follow (Neuron's
+#     move_facts). Live 2026-12-02 qwen9b ignored a proposal on 4 turns: a step
+#     the model must take is a step that does not happen.
+#   - votes split between projects, or a session already in a project folder:
+#     the confidence is low, so the model asks the user, once.
+# Measured on 61 real sessions (first 7 messages): 18 decided, 16 right; the 2
+# wrong ones (a Java guide, a microphone) scored like the right ones, so the
+# score cannot gate the switch, and the line the model relays lets the user undo it.
+CTX_CHECK_TURNS = int(os.environ.get("GM_CTX_CHECK_TURNS", "7"))
+CTX_CHECK_VOTES = 2
+_CTX_VOTE = re.compile(r"^ctx-vote: (\S+) [\d.]+\n?", re.M)
+_CTX_CHECK: dict = {}             # session -> [messages checked, Counter of votes, decided, first seen]
+_CTX_AUTO: dict = {}              # session -> the project the ctx check moved it to
+# The facts store_turn wrote in the inbox, (time, id): MCP calls carry no
+# session, so a session's own are the ones written since its first message.
+# ponytail: one clock, like _saved_since; two inbox sessions at once would
+# move each other's facts. Key by session if MCP calls ever carry one.
+_INBOX_SAVED: list = []
+_SAVED_IN = re.compile(r"saved in '([^']+)'")
+_SAVED_IDS = re.compile(r"facts: \d+ saved — ([^\n]*)")
+
+
+def _note_inbox_save(result: str) -> None:
+    NO_PROJECT = _project_scope("")      # the inbox, as projects.json names it ("" = no projects.json)
+    m = _SAVED_IN.search(result or "")
+    ids = _SAVED_IDS.search(result or "")
+    if m and ids and NO_PROJECT and m.group(1) == NO_PROJECT:
+        now = time.time()
+        _INBOX_SAVED.extend((now, i) for i in _FACT_ID.findall(ids.group(1)))
+        del _INBOX_SAVED[:-500]
+
+
+def _ctx_check(session: str, ctx: str, scope: str) -> "tuple[str, str]":
+    """(`ctx` without Neuron's vote line plus what the check decided, the
+    project the session moves to or ""). `scope` = the session's context (the
+    inbox when it has none)."""
+    NO_PROJECT = _project_scope("")      # the inbox, as projects.json names it ("" = no projects.json)
+    st = _CTX_CHECK.get(session)
+    m = _CTX_VOTE.search(ctx)
+    ctx = _CTX_VOTE.sub("", ctx)
+    if st is None or not m or st[2]:
+        return ctx, ""
+    vote = m.group(1)
+    if vote == scope:
+        return ctx, ""
+    st[1][vote] += 1
+    if st[1][vote] < CTX_CHECK_VOTES:
+        return ctx, ""
+    st[2] = True
+    here = scope or "the active context"
+    head, _, rest = ctx.partition("\n")
+    if NO_PROJECT and scope == NO_PROJECT and len(st[1]) == 1:
+        head = head.replace(f"ctx={scope}", f"ctx={vote}", 1)
+        note = (f"ctx check: this conversation is about the project '{vote}' ({st[1][vote]} of "
+                f"the first {st[0]} messages): this session now saves there, with the facts it "
+                f"already wrote in the inbox. Tell the user in one short line; if they say it is "
+                f"wrong, switch_context('{NO_PROJECT}').")
+        moved = vote
+    else:
+        note = (f"ctx check: this conversation matches the project '{vote}' ({st[1][vote]} of the "
+                f"first {st[0]} messages), not '{here}'. Ask the user whether they are working on "
+                f"'{vote}': if yes, switch_context('{vote}'); if not, stay in '{here}' and do not ask again.")
+        moved = ""
+    return (f"{head}\n{note}\n{rest}" if rest else f"{head}\n{note}"), moved
+
+
+async def _ctx_move(session: str, target: str) -> None:
+    """The session now saves in `target`, and its inbox facts follow it."""
+    NO_PROJECT = _project_scope("")      # the inbox, as projects.json names it ("" = no projects.json)
+    _CTX_AUTO[session] = target
+    _LAST_HOOK_SCOPE[0] = target
+    since = _CTX_CHECK[session][3]
+    ids = [i for t, i in _INBOX_SAVED if t >= since]
+    if ids:
+        await _call_server_async("neuron", "move_facts",
+                                 {"facts": ids, "source": NO_PROJECT, "target": target})
+
+
+async def _ctx_from_paths(session: str, cwd: str, paths: list) -> str:
+    """Files a session WROTE are where it works: from the inbox, written files
+    of exactly one project move it there (and its inbox facts with it). A
+    project folder, a context already chosen or moved, or files of two projects
+    decide nothing. Returns the project moved to, or ""."""
+    NO_PROJECT = _project_scope("")      # the inbox, as projects.json names it ("" = no projects.json)
+    if not (session and NO_PROJECT) or session in _CTX_AUTO or _project_scope(cwd) != NO_PROJECT:
+        return ""
+    # The folder, not the file: projects.resolve takes only existing directories.
+    hits = {p for p in (_project_scope(os.path.dirname(x)) for x in paths) if p and p != NO_PROJECT}
+    if len(hits) != 1:
+        return ""
+    target = hits.pop()
+    _CTX_CHECK.setdefault(session, [0, Counter(), False, time.time()])[2] = True   # no more word votes
+    await _ctx_move(session, target)
+    return target
+
+
 async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
-                       exclude: "list | None" = None, cwd: str = "") -> str:
+                       exclude: "list | None" = None, cwd: str = "", context: str = "") -> str:
     """ADR-014: what the UserPromptSubmit hook injects, composed in ONE IPC call.
 
     Context, KB pointer, plus the flash. The KB search needs only
@@ -1465,6 +1576,8 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     if session not in _HOOK_SEEN and len(_HOOK_SEEN) >= _HOOK_SESSIONS_MAX:
         _HOOK_SEEN.clear()
         _TURN_ARM.clear()
+        _CTX_CHECK.clear()
+        _CTX_AUTO.clear()
     # The hook reads both from the transcript (memhook.session_memory); an older
     # hook sends neither, and the daemon's own per-session record stands in.
     first = (session not in _HOOK_SEEN) if profile is None else bool(profile)
@@ -1484,18 +1597,29 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     args = {"topic": q, "profile": first,      # ADR-015 D7.1: user/habit once per session
             "exclude": sorted(flashed),
             "arm": _TURN_ARM[session]}         # ADR-021: inert while NEURON_FACT_USE_BONUS is 0
-    scope = _project_scope(cwd)
-    if cwd:                                    # a hook that sends no folder (OpenCode's) knows no project:
+    # The context the user chose in this session (a switch_context the hook saw)
+    # wins over the folder's: the folder is only where a session starts.
+    # ...and after it the project the ctx check moved the session to.
+    chosen = str(context or _CTX_AUTO.get(session) or "").strip().lower().strip("/")
+    scope = chosen or _project_scope(cwd)
+    if cwd or chosen:                          # a hook that sends no folder knows no project:
         _LAST_HOOK_SCOPE[0] = scope            # its "inbox" must not override a gateway that has one
     if scope:
         args["_scope"] = scope                 # the session's project, not the shared pointer
+    st = _CTX_CHECK.setdefault(session, [0, Counter(), False, time.time()]) if session else None
+    if st is not None and not chosen and not st[2] and st[0] < CTX_CHECK_TURNS:
+        st[0] += 1
+        args["ctx_vote"] = True
     ctx, (flash, _c), kb = await asyncio.gather(
         _call_server_async("neuron", "pre_turn", args),
         _maybe_flash(args["topic"], flashed, scope),
         kb_task)
     from gray_matter.memhook import BUDGET, PROFILE_BUDGET
     _note_facts(ctx, flashed)
-    ctx = _trim_for_hook(ctx or "")
+    ctx, moved = _ctx_check(session, ctx or "", scope) if session else (_CTX_VOTE.sub("", ctx or ""), "")
+    if moved:
+        await _ctx_move(session, moved)
+    ctx = _trim_for_hook(ctx)
     flash = _unless_shown(flash, ctx)
     # Episodes -> knowledge: bridges matching the message, or the facts just
     # shown (a promoted fact has its `#id <-> node` bridge). Nothing when none.
@@ -1791,6 +1915,7 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
                         if tool_name == "store_turn" and isinstance(tool_args, dict) and (
                                 tool_args.get("facts") or str(tool_args.get("episode") or "").strip()):
                             _FACT_AT[0] = time.time()
+                            _note_inbox_save(str(result))
                     except Exception as e:
                         response = {"error": str(e)}
                 elif action == "recall":
@@ -1801,7 +1926,8 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
                     try:
                         response = {"result": await _hook_recall(
                             str(msg.get("prompt") or ""), str(msg.get("session") or ""),
-                            msg.get("profile"), msg.get("exclude"), str(msg.get("cwd") or ""))}
+                            msg.get("profile"), msg.get("exclude"), str(msg.get("cwd") or ""),
+                            str(msg.get("context") or ""))}
                     except Exception as e:
                         response = {"error": str(e)}
                 elif action == "turn":
@@ -1811,6 +1937,14 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
                 elif action == "saved":
                     # memhook save, for hosts whose transcript it cannot read.
                     response = {"result": _saved_since(str(msg.get("session") or ""))}
+                elif action == "wrote":
+                    # memhook save: the files the turn wrote (path vote for the ctx).
+                    try:
+                        response = {"result": await _ctx_from_paths(
+                            str(msg.get("session") or ""), str(msg.get("cwd") or ""),
+                            [str(p) for p in (msg.get("paths") or [])][:20])}
+                    except Exception as e:
+                        response = {"error": str(e)}
                 elif action == "schemas":
                     # Same reason: the bootstrap must not spawn a local worker
                     # just to learn the tool list.

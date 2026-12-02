@@ -20,7 +20,11 @@ import re
 import sys
 from pathlib import Path
 
-TIMEOUT = 2.5            # seconds for the IPC request
+# Seconds for the IPC request. 2.5 until 2026-12-02: live, a recall with a flash
+# took ~2.3 s (each Neuron call ~1 s on turso-local, the flash queued behind
+# pre_turn on one worker) and with Ollama busy an OpenCode turn hit 2.7 s and
+# got nothing. A dead daemon is still refused at once (FAST_CONNECT).
+TIMEOUT = 4.0
 BUDGET = 1200            # injected characters, ~300 tokens
 PROFILE_BUDGET = 3800    # on top, once per session: the open pendings (~8 lines), user/habit facts (Neuron's cap, 2400) + the contexts line
 MIN_CHARS = 12
@@ -70,6 +74,31 @@ def session_memory(transcript: str) -> tuple[bool, list]:
     return shown, sorted(ids)
 
 
+def chosen_context(payload: dict) -> str:
+    """The context this session switched to, or "": the host says it (OpenCode's
+    plugin sends `context`), or the transcript holds the switch_context call
+    (Claude Code). The latest wins; the folder decides only until then."""
+    if payload.get("context"):
+        return str(payload["context"])
+    try:
+        lines = Path(str(payload.get("transcript_path") or "")).read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    found = ""
+    for ln in lines:
+        if "switch_context" not in ln:
+            continue
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        for b in _blocks(e) if isinstance(e, dict) else []:
+            if b.get("type") == "tool_use" and str(b.get("name", "")).endswith("switch_context"):
+                found = str((b.get("input") or {}).get("context") or found)
+    return found
+
+
 def recall(payload: dict) -> str:
     prompt = str(payload.get("prompt") or "")
     session = str(payload.get("session_id") or "")
@@ -85,7 +114,8 @@ def recall(payload: dict) -> str:
     # No ping first: without a daemon the connection is refused at once, and _ipc gives ''.
     # cwd: the KB pointer skips documents already on disk where the model works.
     return fit(_ipc({"action": "recall", "prompt": prompt[:300], "session": session,
-                     "profile": profile, "exclude": ids, "cwd": str(payload.get("cwd") or "")}),
+                     "profile": profile, "exclude": ids, "cwd": str(payload.get("cwd") or ""),
+                     "context": chosen_context(payload)}),
                BUDGET + (0 if profile_shown else PROFILE_BUDGET))
 
 
@@ -127,8 +157,12 @@ def tied(shared: set, error_words: set) -> bool:
 
 
 def _scope(payload: dict) -> dict:
-    """The session's project context (projects.resolve on the hook's cwd), so a
-    lookup or a confirm lands in the graph the session works in."""
+    """The session's context: the one it switched to, else its folder's project
+    (projects.resolve on the hook's cwd), so a lookup or a confirm lands in the
+    graph the session works in."""
+    chosen = chosen_context(payload).strip().lower().strip("/")
+    if chosen:
+        return {"_scope": chosen}
     try:
         from gray_matter.projects import session_context
         ctx = session_context(str(payload.get("cwd") or ""))
@@ -324,6 +358,26 @@ def used_facts(entries: list, full=None) -> tuple:
         fid for fid, text in shown.items() if silently_used(distinctive(text), low, known))
 
 
+WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
+               "NotebookEdit": "notebook_path"}
+
+
+def written_paths(entries: list) -> list:
+    """The files the last turn WROTE (reads would move a session for a guide
+    opened in another project): the certain evidence of where it works."""
+    paths = []
+    for e in entries:
+        if _is_user_turn(e):
+            paths = []
+        elif e.get("type") == "assistant":
+            for b in _blocks(e):
+                key = WRITE_TOOLS.get(str(b.get("name", ""))) if b.get("type") == "tool_use" else None
+                p = (b.get("input") or {}).get(key) if key and isinstance(b.get("input"), dict) else None
+                if p and p not in paths:
+                    paths.append(str(p))
+    return paths
+
+
 def save(payload: dict) -> str:
     """The reason to send the model back to work once, or "" to let it stop.
     Only for a real message (not an ack or a command) whose turn did work or
@@ -332,6 +386,13 @@ def save(payload: dict) -> str:
     if payload.get("stop_hook_active"):
         return ""
     entries = _entries(str(payload.get("transcript_path") or ""))
+    # No transcript (OpenCode): its plugin collects the written files itself.
+    paths = written_paths(entries) or [str(p) for p in payload.get("paths") or []]
+    if paths and payload.get("session_id") and not chosen_context(payload):
+        # From the inbox (a CLI opened in System32), files written in one project
+        # move the session there: a certainty, where the word vote is a guess.
+        _ipc({"action": "wrote", "session": str(payload["session_id"]),
+              "cwd": str(payload.get("cwd") or ""), "paths": paths[:20]})
     shown, used = used_facts(entries, lambda ids: _ipc({
         "action": "call", "server": "neuron", "tool": "pre_turn",
         "args": {"topic": " ".join("#" + i for i in ids), **_scope(payload)}}))

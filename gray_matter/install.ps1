@@ -9,8 +9,8 @@
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 #
-# Default suite: Gray-Matter + Neuron. NeuRAG (knowledge base) is an add-on:
-#   $env:GM_WITH_NEURAG=1   (kept on upgrade once installed)
+# The suite: Gray-Matter + Neuron. NeuRAG (knowledge base) is PAUSED: not
+# offered, not installed. Developers only: $env:GM_WITH_NEURAG=1
 # Opt out of a peer:  $env:GM_NO_NEURON=1  /  $env:GM_NO_NEURAG=1
 #
 # Repair mode:  -Force  — bypass the version-skip idempotence and reinstall the
@@ -375,13 +375,11 @@ if (-not $Clear) {
         if ((Test-VenvUsable $old) -and -not (Test-VenvUsable $Venv)) { $Venv = $old; break }
     }
 }
-# NeuRAG is an add-on since 2026-11-24: the default suite is Gray Matter + Neuron.
-# It is installed on request (GM_WITH_NEURAG=1) or when this venv already has it,
-# so an upgrade never drops it; GM_NO_NEURAG still wins. Read before -Clear wipes.
-# Called by NeuRAG's own installer (coupled mode) is a request too.
-$WantNeurag = (-not $env:GM_NO_NEURAG) -and (($env:GM_WITH_NEURAG -eq "1") -or
-              (Test-Path (Join-Path $Venv "Scripts\neurag.exe")) -or
-              ($env:GM_PEER_DIR -and (Split-Path -Leaf $env:GM_PEER_DIR) -like "neurag*"))   # neurag-main from a zip
+# NeuRAG is PAUSED since 2026-12-02: the models did not use it and its worker
+# cost ~700 MB. The suite is Gray Matter + Neuron, with no choice to make; NeuRAG
+# stays in the repo and comes back once it earns its place. GM_WITH_NEURAG=1 is
+# the developer's switch to install it anyway (the gateway honours the same one).
+$WantNeurag = (-not $env:GM_NO_NEURAG) -and ($env:GM_WITH_NEURAG -eq "1")
 # Not wanted: forget the sibling, or the banner says "NeuRAG: installed" and
 # record-paths runs against a venv without it.
 if (-not $WantNeurag) { $NeuragDir = $null }

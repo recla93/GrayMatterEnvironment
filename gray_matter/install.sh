@@ -12,8 +12,8 @@
 #   sh install.sh --yes      # non-interactive
 #   sh install.sh --clear    # delete the venv and rebuild from scratch (implies --force)
 #
-# Default suite: Gray-Matter + Neuron. NeuRAG (knowledge base) is an add-on:
-#   GM_WITH_NEURAG=1   (kept on upgrade once installed)
+# The suite: Gray-Matter + Neuron. NeuRAG (knowledge base) is PAUSED: not
+# offered, not installed. Developers only: GM_WITH_NEURAG=1
 # Opt out of a peer:  GM_NO_NEURON=1  /  GM_NO_NEURAG=1
 set -eu
 
@@ -142,15 +142,12 @@ if [ "$CLEAR" != "1" ]; then
         if [ -d "$_old" ] && [ ! -d "$VENV" ]; then VENV="$_old"; break; fi
     done
 fi
-# NeuRAG is an add-on since 2026-11-24: the default suite is Gray Matter + Neuron.
-# It is installed on request (GM_WITH_NEURAG=1), when this venv already has it
-# (an upgrade never drops it) or when NeuRAG's own installer calls; GM_NO_NEURAG
-# still wins. Read before --clear wipes the venv. Same rule as install.ps1.
+# NeuRAG is PAUSED since 2026-12-02: the models did not use it and its worker
+# cost ~700 MB. The suite is Gray Matter + Neuron, with no choice to make; NeuRAG
+# stays in the repo and comes back once it earns its place. GM_WITH_NEURAG=1 is
+# the developer's switch to install it anyway. Same rule as install.ps1.
 WANT_NEURAG=0
-if [ -z "${GM_NO_NEURAG:-}" ]; then
-    case "$(basename "${GM_PEER_DIR:-x}")" in [Nn]eurag*) WANT_NEURAG=1 ;; esac   # neurag-main from a zip
-    if [ "${GM_WITH_NEURAG:-}" = "1" ] || [ -e "$VENV/bin/neurag" ]; then WANT_NEURAG=1; fi
-fi
+if [ -z "${GM_NO_NEURAG:-}" ] && [ "${GM_WITH_NEURAG:-}" = "1" ]; then WANT_NEURAG=1; fi
 # Not wanted: forget the sibling, or the banner says "NeuRAG: installed".
 [ "$WANT_NEURAG" = "1" ] || NEURAG_DIR=""
 # INSTALLER-UX §5.3 — stop what runs from this venv before pip writes to it.

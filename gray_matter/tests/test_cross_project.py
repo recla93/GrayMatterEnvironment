@@ -337,10 +337,20 @@ class TestGMPlusSingleTool:
         """detect_subservers includes both when neither is unmanaged."""
         from gray_matter import server as srv
         monkeypatch.setattr("gray_matter.clients.unmanaged_tools", lambda: set())
+        monkeypatch.setenv("GM_WITH_NEURAG", "1")      # NeuRAG is paused unless a developer asks
         result = srv.detect_subservers()
         # Both should be present (both packages are installed in the venv)
         assert "neuron" in result
         assert "neurag" in result
+
+    def test_a_paused_neurag_is_neither_managed_nor_spawned(self, monkeypatch):
+        """Paused since 2026-12-02: installed or not, the gateway leaves it off."""
+        from gray_matter import server as srv
+        monkeypatch.setattr("gray_matter.clients.unmanaged_tools", lambda: set())
+        monkeypatch.delenv("GM_WITH_NEURAG", raising=False)
+        assert "neurag" not in srv.detect_subservers() and "neuron" in srv.detect_subservers()
+        with pytest.raises(RuntimeError, match="paused"):
+            srv._worker_for("neurag")
 
     def test_registry_neuron_only(self):
         """With only neuron in registry, pulse has one task (not zero)."""

@@ -1,6 +1,50 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The session's context is the user's choice; the folder only starts it.**
+  People who do not write code open a client anywhere, so a folder says little.
+  - *Ctx check.* In a session's first 7 messages (`GM_CTX_CHECK_TURNS`) the
+    recall asks Neuron which project each message matches (its closest fact,
+    cosine >= 0.55). Two votes for one project other than the session's:
+    from the inbox, with no vote for any other project, the daemon switches
+    the session itself (the header shows the project, one line asks the model
+    to tell the user, who can undo it) and the facts the session already wrote
+    in the inbox move there (Neuron's `move_facts`, the inbox copy superseded,
+    never deleted). Votes split between projects, or a session in a project
+    folder: low confidence, so the model asks the user once instead. Why not
+    always ask: live, qwen9b ignored the proposal on 4 turns. Measured on the
+    first 7 messages of 61 real sessions and 15 non-coding questions: a vote
+    is right 48 times in 55, the non-coding questions never vote, 18 sessions
+    reach a decision and 16 are right; the 2 wrong ones scored like the right
+    ones, so the score cannot gate the switch.
+  - *A switch sticks for the hooks.* `switch_context` moved the gateway's saves
+    but the recall kept the folder's context for the whole session. The memory
+    hook now sends the context the session switched to (Claude Code: from the
+    transcript; OpenCode: from its plugin), and the daemon lets it win over the
+    folder for the recall, the failure lookup and the save check.
+  - *Files written decide.* A CLI opened in `System32` starts in the inbox.
+    At the end of each turn the save hook sends the files the turn WROTE
+    (Claude Code: Write/Edit/NotebookEdit in the transcript; OpenCode: its
+    plugin), and from the inbox the files of exactly one project move the
+    session there with its inbox facts, no word vote needed. Reads never
+    count (a guide opened in another project), files of two projects decide
+    nothing, a project folder or a chosen context is never touched. Live: a
+    session that wrote a GME file went inbox -> graymatter on its next
+    recall, one that only read stayed; the moving turn's Stop took ~80 ms
+    more (median 220 vs 137 ms over 5 runs), zero model tokens.
+- **OpenCode sessions get their project** (the 1.11.0 known limitation): the
+  plugin now passes the session's folder.
+- **NeuRAG is paused.** The models did not use the knowledge base and its
+  worker cost ~700 MB. The installers neither offer nor install it (no more
+  "kept on upgrade"), NeuRAG's own installer stops with a notice, and the
+  gateway neither manages nor spawns an installed one. The code stays in the
+  repo; `GM_WITH_NEURAG=1` brings it back for development.
+- **The memory hook waits 4 s for the daemon** (was 2.5; OpenCode's plugin 6 s
+  with Python's start). A recall with a flash took ~2.3 s (each Neuron call ~1 s
+  on turso-local, the flash queued behind pre_turn), and an OpenCode turn with
+  Ollama busy got nothing at 2.7 s. A dead daemon is still refused at once.
+- **Codex CLI**: the install registers the gateway and the recall/save hooks;
+  Codex asks to trust them once (`/hooks`).
 - **A daemon's error is the answer, never a reason to go local.** The gateway
   took any IPC error for "daemon down" and spawned its own Neuron/NeuRAG
   workers: a tool error (a paused NeuRAG) put a second writer, with its own

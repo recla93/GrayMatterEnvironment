@@ -1,4 +1,4 @@
-# INSTALL-AI — Gray Matter suite (GM + Neuron, NeuRAG as an add-on)
+# INSTALL-AI — Gray Matter suite (GM + Neuron; NeuRAG paused)
 
 > Instructions for an AI agent asked to install this suite. This file is the
 > single entry point: `neuron/INSTALL-AI.md` and `neurag/INSTALL-AI.md` send
@@ -18,24 +18,18 @@ the installer non-interactively (`GM_YES=1`) with the answers as flags.
 
 | # | Choice | What the user gets |
 |---|---|---|
-| 1 | **Neuron + Gray Matter** (recommended, the default) | persistent memory behind the gateway, with hooks and GUI; no knowledge base |
-| 2 | **Full suite** | the above + NeuRAG (knowledge base), the add-on for an archive of project documents |
-| 3 | **NeuRAG + Gray Matter** | knowledge base behind the gateway, with GUI; no memory, no session hooks |
-| 4 | **Neuron alone** | memory only, registered directly in the MCP clients; no GUI, no bridges |
-| 5 | **NeuRAG alone** | knowledge base only, registered directly; no GUI, no bridges |
+| 1 | **Neuron + Gray Matter** (recommended, the default) | persistent memory behind the gateway, with hooks and GUI |
+| 2 | **Neuron alone** | memory only, registered directly in the MCP clients; no GUI, no hooks |
 
-Without GM the user loses: bridges between Neuron and NeuRAG, neighbor
-auto-surface, the GUI control center, automatic registration of the gateway.
+Without GM the user loses: the memory hooks (recall before each message, save
+check after), the GUI control center, automatic registration of the gateway.
 
-**When NeuRAG is worth it** (ADR-023, measured): it is the archive of the
-user's *project documentation* — designs, specs, decisions, Word files
-included — kept outside the repository they work in. On those documents its
-one-line pointer named the right section 10 times in 11. It does not help with
-the repository being worked on (already on disk) nor with general knowledge
-(the model has it). So the default leaves it out: offer 2 only to a user who
-has such documents.
+**NeuRAG is paused** (2026-12-02): do not offer it, do not install it. The
+models did not use the knowledge base and its worker cost ~700 MB; it stays in
+the repository and comes back once it earns its place. Its installer stops with
+a notice; `GM_WITH_NEURAG=1` is for developers only.
 
-**Question 2 — embedding model.** Only for choices that include Neuron (1, 2, 4).
+**Question 2 — embedding model.** For both choices (both include Neuron).
 Changing it later means re-embedding the whole store, so ask.
 
 | # | Model | Size | Note |
@@ -63,28 +57,22 @@ hand (`gray-matter uninstall`, interactive).
 
 Run from the folder of the repo you were given. In the umbrella repo the three
 tools are siblings: `gray_matter/`, `neuron/`, `neurag/`. Add the embedding
-model and the Question 3 flag to the command. An upgrade keeps NeuRAG when it
-is already installed, with or without `GM_WITH_NEURAG`.
+model and the Question 3 flag to the command. An upgrade no longer installs
+NeuRAG, and the gateway leaves an installed one off.
 
 **Windows (PowerShell):**
 
 | # | Command |
 |---|---|
 | 1 | `$env:GM_YES="1"; .\gray_matter\install.ps1 -EmbedModel <model>` |
-| 2 | `$env:GM_YES="1"; $env:GM_WITH_NEURAG="1"; .\gray_matter\install.ps1 -EmbedModel <model>` |
-| 3 | `$env:GM_YES="1"; $env:GM_WITH_NEURAG="1"; $env:GM_NO_NEURON="1"; .\gray_matter\install.ps1` |
-| 4 | `$env:GM_YES="1"; .\neuron\install.ps1 --no-gm -EmbedModel <model>` |
-| 5 | `$env:GM_YES="1"; .\neurag\install.ps1 --no-gm` |
+| 2 | `$env:GM_YES="1"; .\neuron\install.ps1 --no-gm -EmbedModel <model>` |
 
 **macOS / Linux:**
 
 | # | Command |
 |---|---|
 | 1 | `GM_YES=1 GM_EMBED_MODEL=<model> sh gray_matter/install.sh` |
-| 2 | `GM_YES=1 GM_WITH_NEURAG=1 GM_EMBED_MODEL=<model> sh gray_matter/install.sh` |
-| 3 | `GM_YES=1 GM_WITH_NEURAG=1 GM_NO_NEURON=1 sh gray_matter/install.sh` |
-| 4 | `GM_YES=1 sh neuron/install.sh --no-gm --embed-model <model>` |
-| 5 | `GM_YES=1 sh neurag/install.sh --no-gm` |
+| 2 | `GM_YES=1 sh neuron/install.sh --no-gm --embed-model <model>` |
 
 The install takes minutes (it downloads Python if missing, and the embedding
 model): run it in the background and wait for `INSTALL COMPLETE`.
