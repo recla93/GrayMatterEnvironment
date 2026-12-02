@@ -97,7 +97,9 @@ def _():
     alive = s.get("workers_alive") or (s.get("result") or {}).get("workers_alive")
     if not isinstance(s, dict) or "error" in s or alive is None:
         return "FAIL", s
-    return ("PASS" if {"neuron", "neurag"} <= set(alive) else "FAIL"), f"workers {alive}"
+    # NeuRAG is paused (02/12): its worker runs only when GM_WITH_NEURAG=1 brings it back.
+    want = {"neuron"} | ({"neurag"} if os.environ.get("GM_WITH_NEURAG") == "1" else set())
+    return ("PASS" if want <= set(alive) else "FAIL"), f"workers {alive}"
 
 
 # --- recall -------------------------------------------------------------------
