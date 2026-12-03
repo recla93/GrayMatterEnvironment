@@ -13,6 +13,8 @@ $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
 Remove-Item -Recurse -Force (Join-Path $Here "build") -ErrorAction SilentlyContinue
+# Python 3.11+: never import from the folder the installer was started in. Run from the repo, `-m` read neurag/ there (1.9.3) instead of the installed package (1.9.2) and wrote that into the registry (03/12).
+$env:PYTHONSAFEPATH = "1"
 
 # PAUSED since 2026-12-02: the models did not use NeuRAG and its worker cost
 # ~700 MB, so the suite is Gray Matter + Neuron. The code stays here and comes
@@ -558,7 +560,7 @@ foreach ($gm in @((Join-Path $Here "gray_matter"), (Join-Path (Split-Path -Paren
 # scarica una GM vecchia accanto a un NeuRAG corrente — la stessa deriva che in
 # Neuron aveva lasciato 1.1.2 mentre GM era a 1.4.0. La CI di NeuRAG la controlla
 # contro l'ultimo tag pubblicato, come quella di Neuron.
-$GmVersion = if ($env:GM_VERSION) { $env:GM_VERSION } else { "1.11.0" }
+$GmVersion = if ($env:GM_VERSION) { $env:GM_VERSION } else { "1.12.0" }
 $GmRepo    = if ($env:GM_REPO)    { $env:GM_REPO }    else { "recla93/gray-matter" }
 $GmSha256  = $env:GM_SHA256          # optional: pin the release zip checksum
 $Cache     = if ($env:GM_CACHE)   { $env:GM_CACHE }  else { Join-Path $Here ".gm-bootstrap" }

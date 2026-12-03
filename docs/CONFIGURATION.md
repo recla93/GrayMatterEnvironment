@@ -45,6 +45,8 @@
 |---|---|---|---|
 | `GM_HOME` | `<suite>/graymatter` — `%USERPROFILE%\GrayMatterEnvironment\graymatter` (Windows; an existing suite under `%LOCALAPPDATA%` is kept), `~/.local/share/GrayMatterEnvironment/graymatter` (Linux/macOS) | `paths.py` | Root directory for all GM data (see [Data](DATA.md)) |
 | `GM_INSTANCE` | (unset) | `ipcauth.py` | Windows: names a second daemon of the same user (its own IPC pipe). Set by `tools/isolated.py`; leave unset otherwise |
+| `GM_NO_UPDATE_CHECK` | (unset) | session-start hook | `"1"` stops the daily update notice: once a day the first session sends one anonymous GET to this repo's public GitHub releases and names the installed tools that are behind, with their release page. Never downloads or installs |
+| `GM_WITH_NEURAG` | (unset) | `server.py`, installers, hooks | `"1"` brings back the paused NeuRAG: installed, served and announced (`knowledge_query`) |
 | `GM_PREWARM` | `"1"` if `prewarm` is True | `server.py` | Disable worker pre-warming at startup (`"0"` to skip) |
 | `GM_NEURON_CLIENTS` | (auto-detected) | `executor.py` | Override path to Neuron client assets directory |
 | `GM_GUI_PORT` | `9877` | `webgui.py` | Port of the control center's local page. Fixed, so its settings (physics, graph positions) survive a restart; a second window takes any free port |

@@ -53,6 +53,8 @@ $script:ClientApps = @()
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = Split-Path -Parent $Here
+# Python 3.11+: never import from the folder the installer was started in. Run from the repo, `-m` read neurag/ there (1.9.3) instead of the installed package (1.9.2) and wrote that into the registry (03/12).
+$env:PYTHONSAFEPATH = "1"
 # In repair mode force pip to reinstall the package code even if the version is
 # unchanged; --no-deps keeps it fast (heavy deps like fastembed/pyturso stay) —
 # but ONLY once the deps are already in the venv. On a fresh/cleaned venv

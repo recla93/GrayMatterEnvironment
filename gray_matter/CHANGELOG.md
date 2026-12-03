@@ -1,6 +1,25 @@
 # Changelog — Gray Matter
 
-## Unreleased
+## 1.12.0 (2026-12-03)
+- **A daily update notice.** Once a day the first session asks the public
+  releases of this repo which installed tools are behind, and names them with
+  their release page. One anonymous GET to GitHub (no id, nothing of yours),
+  2 s timeout, silent offline; it never downloads or installs anything.
+  `GM_NO_UPDATE_CHECK=1` turns it off.
+- **A paused NeuRAG is not announced.** The registry still lists it, so the
+  gateway's MCP instructions, the session-start hook and the OpenCode
+  handshake told the model to call `knowledge_query`, a tool the gateway does
+  not serve. All three now follow the gateway's rule: NeuRAG counts only with
+  `GM_WITH_NEURAG=1`.
+- **A stale `build/` no longer ships deleted modules.** setuptools reuses
+  `<src>/build/lib` and never drops a file deleted from the source, so a local
+  install put `state.py` back into the venv after it was removed. The
+  installers now remove the source's `build/` before pip builds it.
+- **The registry no longer reads a tool's version from the folder the
+  installer started in.** Run from the repo, `python -m` imported `neurag/`
+  there (the new source) instead of the installed package (the paused, older
+  one), and the registry claimed a version the venv did not have. The
+  installers set `PYTHONSAFEPATH=1` (Python 3.11+).
 - **The lessons come before a commit or a push.** On 03/12 the lessons
   were in memory and still not applied: the recall starts from the user's
   message, and "go on" names no topic. The one lesson shown right before

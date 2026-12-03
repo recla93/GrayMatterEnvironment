@@ -12,6 +12,8 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 # setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
 rm -rf "$HERE/build"
+# Python 3.11+: never import from the folder the installer was started in. Run from the repo, `-m` read neurag/ there (1.9.3) instead of the installed package (1.9.2) and wrote that into the registry (03/12).
+export PYTHONSAFEPATH=1
 
 # PAUSED since 2026-12-02: the models did not use NeuRAG and its worker cost
 # ~700 MB, so the suite is Gray Matter + Neuron. The code stays here and comes
@@ -351,7 +353,7 @@ done
 # remote paths activate once Gray Matter is published (GitHub release / PyPI);
 # until then they fail cleanly and we print guidance below.
 # Da bumpare a ogni release di GM — vedi la nota in install.ps1.
-GM_VERSION="${GM_VERSION:-1.11.0}"
+GM_VERSION="${GM_VERSION:-1.12.0}"
 GM_REPO="${GM_REPO:-recla93/gray-matter}"
 GM_SHA256="${GM_SHA256:-}"          # optional: pin the release tarball checksum
 CACHE="${GM_CACHE:-$HERE/.gm-bootstrap}"

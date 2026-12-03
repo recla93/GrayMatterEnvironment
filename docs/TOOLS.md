@@ -14,7 +14,7 @@ center use them.
 | Server | Announced by default | Announce everything |
 |---|---|---|
 | Neuron | 3 tools: `pre_turn`, `store_turn`, `switch_context` | `NEURON_TOOLS=all` |
-| NeuRAG | 1 tool: `knowledge_query` | `NEURAG_TOOLS=all` |
+| NeuRAG | 1 tool: `knowledge_query` — **paused** since 2026-12-02: the gateway neither serves nor announces it unless `GM_WITH_NEURAG=1` | `NEURAG_TOOLS=all` |
 | Gray Matter | none of its own, plus the announced tools of Neuron and NeuRAG under their own names (I/O contract, 2026-11-14) | `GM_TOOLS=all` adds `gray_matter_pulse`, `_status`, `_bridge` |
 
 With the Gray Matter gateway (the default install) a client registers **only**

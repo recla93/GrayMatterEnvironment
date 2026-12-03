@@ -1,5 +1,20 @@
 # Changelog — NeuRAG
 
+## 1.9.3 (2026-12-03)
+- **NeuRAG is paused in the suite** (Gray Matter 1.12.0): the models did not
+  use the knowledge base and its worker cost ~700 MB. The full installer
+  leaves it out, NeuRAG's own installer stops with a message, and the gateway
+  does not serve it, unless `GM_WITH_NEURAG=1`. While paused, the session-start hook
+  and the OpenCode handshake no longer announce `knowledge_query`.
+- **A daily update notice** in the session-start hook copies NeuRAG ships
+  (same file as Neuron's): the installed tools that are behind, with their
+  release page; `GM_NO_UPDATE_CHECK=1` turns it off.
+- **A stale `build/` no longer ships deleted modules**: the installers remove
+  the source's `build/` before pip builds it, and set `PYTHONSAFEPATH=1` so
+  no Python they start imports from the folder they were launched in.
+- **Gray Matter 1.12.0** is the version the installers fetch, and its wheel is
+  the vendored fallback.
+
 ## 1.9.2 (2026-11-27)
 - **NeuRAG no longer follows Neuron's embedding model.** Neuron's new default,
   mpnet, was worse on NeuRAG's bench (recall@5 0.933 -> 0.900, concepts MRR

@@ -79,6 +79,8 @@ echo "Using: $PY ($("$PY" --version 2>&1))"
 HERE=$(cd "$(dirname "$0")" && pwd)
 # setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
 rm -rf "$HERE/build"
+# Python 3.11+: never import from the folder the installer was started in. Run from the repo, `-m` read neurag/ there (1.9.3) instead of the installed package (1.9.2) and wrote that into the registry (03/12).
+export PYTHONSAFEPATH=1
 ROOT=$(cd "$HERE/.." && pwd)
 # Il repo GM (zip GitHub) BUNDLE-A entrambi i tool come sottocartelle: cercali
 # prima DENTRO il repo ($HERE), poi come sibling ($ROOT, checkout multi-repo).
