@@ -322,12 +322,19 @@ def test_a_fact_shown_as_a_gist_is_judged_on_its_full_text(tmp_path, monkeypatch
 
 def test_the_chosen_context_is_the_latest_switch_in_the_transcript(tmp_path):
     """Claude Code: the hook payload has no context, the transcript has the
-    switch_context call; the latest wins, and the host's own `context` first."""
+    switch_context call; the latest that happened wins (a refused one does not
+    count, 2026-12-03), and the host's own `context` first."""
     from gray_matter import memhook as M
     t = tmp_path / "t.jsonl"
     use = lambda ctx: json.dumps({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "name": "mcp__gray-matter__switch_context", "input": {"context": ctx}}]}})
-    t.write_text("\n".join([use("mocoder"), use("arbor")]) + "\n", encoding="utf-8")
+        {"type": "tool_use", "id": f"tu_{ctx}", "name": "mcp__gray-matter__switch_context",
+         "input": {"context": ctx}}]}})
+    res = lambda ctx, text: json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": f"tu_{ctx}", "content": [{"type": "text", "text": text}]}]}})
+    t.write_text("\n".join([use("mocoder"), res("mocoder", "Switched to context: mocoder"),
+                            use("arbor"), res("arbor", "Switched to context: arbor"),
+                            use("ai"), res("ai", "context 'ai' does not exist: not switched")]) + "\n",
+                 encoding="utf-8")
     assert M.chosen_context({"transcript_path": str(t)}) == "arbor"
     assert M.chosen_context({"transcript_path": str(t), "context": "qwen"}) == "qwen"
     assert M.chosen_context({"transcript_path": str(tmp_path / "none.jsonl")}) == ""

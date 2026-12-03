@@ -1,6 +1,9 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **A refused `switch_context` moves nothing.** Neuron now refuses an unknown
+  context without `new_context`; the gateway keeps the session where it was,
+  and the memory hook counts only a switch whose result says it happened.
 - **A session moved by the ctx check says so in the daemon log**, with the
   reason (message votes or files written) and how many inbox facts follow.
 - **The memory instructions no longer promise a near-duplicate note.** Neuron

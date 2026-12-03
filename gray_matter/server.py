@@ -649,6 +649,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
     if server.name == "neuron":
         await _resolve_session_ctx()
+        before = (_SESSION_CTX[0], _SESSION_PINNED[0])
         arguments = _session_scoped(name, arguments)
 
     if server.name == "neuron" and name == "store_turn":
@@ -658,6 +659,8 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             pass
 
     result = await _call_server_async(server.name, name, arguments)
+    if server.name == "neuron" and name == "switch_context"             and not str(result or "").startswith("Switched to context"):
+        _SESSION_CTX[0], _SESSION_PINNED[0] = before   # refused: the session stays where it was
     if server.name == "neuron" and name == "pre_turn":
         _note_facts(result, _flashed)
     # The KB travels on the call the model really makes (see _knowledge_hint).

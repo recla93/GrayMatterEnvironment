@@ -85,9 +85,11 @@ def chosen_context(payload: dict) -> str:
             encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
-    found = ""
+    # Only a switch that happened: a refused one (an unknown context without
+    # new_context, 2026-12-03) leaves the session where it was.
+    found, asked = "", {}
     for ln in lines:
-        if "switch_context" not in ln:
+        if "switch_context" not in ln and "Switched to context" not in ln:
             continue
         try:
             e = json.loads(ln)
@@ -95,7 +97,9 @@ def chosen_context(payload: dict) -> str:
             continue
         for b in _blocks(e) if isinstance(e, dict) else []:
             if b.get("type") == "tool_use" and str(b.get("name", "")).endswith("switch_context"):
-                found = str((b.get("input") or {}).get("context") or found)
+                asked[b.get("id")] = str((b.get("input") or {}).get("context") or "")
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in asked                     and "Switched to context" in json.dumps(b.get("content"), ensure_ascii=False):
+                found = asked[b["tool_use_id"]] or found
     return found
 
 
