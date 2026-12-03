@@ -1535,13 +1535,16 @@ def _ctx_check(session: str, ctx: str, scope: str) -> "tuple[str, str]":
     return (f"{head}\n{note}\n{rest}" if rest else f"{head}\n{note}"), moved
 
 
-async def _ctx_move(session: str, target: str) -> None:
-    """The session now saves in `target`, and its inbox facts follow it."""
+async def _ctx_move(session: str, target: str, why: str) -> None:
+    """The session now saves in `target`, and its inbox facts follow it. Said in
+    the daemon log (2026-12-03): no line recorded why a session moved."""
     NO_PROJECT = _project_scope("")      # the inbox, as projects.json names it ("" = no projects.json)
     _CTX_AUTO[session] = target
     _LAST_HOOK_SCOPE[0] = target
     since = _CTX_CHECK[session][3]
     ids = [i for t, i in _INBOX_SAVED if t >= since]
+    print(f"[gray-matter] ctx: session {session[:8]} -> {target} ({why}), "
+          f"{len(ids)} inbox facts follow", file=sys.stderr, flush=True)
     if ids:
         await _call_server_async("neuron", "move_facts",
                                  {"facts": ids, "source": NO_PROJECT, "target": target})
@@ -1561,7 +1564,7 @@ async def _ctx_from_paths(session: str, cwd: str, paths: list) -> str:
         return ""
     target = hits.pop()
     _CTX_CHECK.setdefault(session, [0, Counter(), False, time.time()])[2] = True   # no more word votes
-    await _ctx_move(session, target)
+    await _ctx_move(session, target, "files written")
     return target
 
 
@@ -1618,7 +1621,7 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     _note_facts(ctx, flashed)
     ctx, moved = _ctx_check(session, ctx or "", scope) if session else (_CTX_VOTE.sub("", ctx or ""), "")
     if moved:
-        await _ctx_move(session, moved)
+        await _ctx_move(session, moved, "message votes")
     ctx = _trim_for_hook(ctx)
     flash = _unless_shown(flash, ctx)
     # Episodes -> knowledge: bridges matching the message, or the facts just

@@ -1,6 +1,8 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **A session moved by the ctx check says so in the daemon log**, with the
+  reason (message votes or files written) and how many inbox facts follow.
 - **The memory instructions no longer promise a near-duplicate note.** Neuron
   dropped it (shown 54 times, followed 0); the server instructions and the
   session-start hooks of every client say so no more.

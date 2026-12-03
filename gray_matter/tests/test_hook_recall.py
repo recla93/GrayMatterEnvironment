@@ -591,7 +591,7 @@ def test_files_written_in_one_project_move_an_inbox_session(srv, monkeypatch):
     monkeypatch.setattr(srv, "_project_scope", scope)
     moves = []
 
-    async def move(session, target):
+    async def move(session, target, why=""):
         moves.append((session, target))
         srv._CTX_AUTO[session] = target
     monkeypatch.setattr(srv, "_ctx_move", move)
@@ -618,7 +618,7 @@ def test_the_path_vote_resolves_a_file_through_its_folder(srv, monkeypatch, tmp_
     monkeypatch.setattr(srv, "_project_scope", lambda cwd: P.session_context(cwd, pj))
     moved = []
 
-    async def move(session, target):
+    async def move(session, target, why=""):
         moved.append(target)
     monkeypatch.setattr(srv, "_ctx_move", move)
     srv._CTX_CHECK.clear(); srv._CTX_AUTO.clear()
