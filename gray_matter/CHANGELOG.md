@@ -1,6 +1,9 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The memory instructions no longer promise a near-duplicate note.** Neuron
+  dropped it (shown 54 times, followed 0); the server instructions and the
+  session-start hooks of every client say so no more.
 - **The session's context is the user's choice; the folder only starts it.**
   People who do not write code open a client anywhere, so a folder says little.
   - *Ctx check.* In a session's first 7 messages (`GM_CTX_CHECK_TURNS`) the

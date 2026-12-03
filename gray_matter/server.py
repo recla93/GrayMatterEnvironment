@@ -390,7 +390,7 @@ GM_INSTRUCTIONS = (
     "store_turn(context=<the ctx= of the latest [neuron] recall header>): one gateway serves several sessions. "
     "Concepts = 1-5 NOUNS per fact (no verbs/paths); an update passes "
     "supersedes=<#id>; links typed, never a "
-    "self-link; a near-duplicate fact is flagged when stored; never store "
+    "self-link; never store "
     "secrets or tokens. Skip on procedural turns (ack/thanks/yes-no)."
 )
 
