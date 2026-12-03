@@ -1,6 +1,16 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **A failed `store_turn` no longer silences the reminder.** The Stop hook
+  counted the call; now it counts a save only when the answer says at least
+  one fact was kept. A call rejected by the client's schema, or timed out,
+  left the turn with nothing and no reminder.
+- **One clock for a tool call.** The daemon's 60 s now include the wait for
+  the worker, and a caller waits 75 s. Before, the caller's clock started
+  first: it could report an error for a call still queued, whose write
+  landed after. A call that waits 60 s for the worker is not run, and says so.
+- **A failed checkpoint is logged.** The worker's periodic save swallowed
+  its errors; it now writes them to the daemon log.
 - **A refused `switch_context` moves nothing.** Neuron now refuses an unknown
   context without `new_context`; the gateway keeps the session where it was,
   and the memory hook counts only a switch whose result says it happened.

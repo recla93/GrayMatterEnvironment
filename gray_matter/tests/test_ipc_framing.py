@@ -121,3 +121,27 @@ def test_tool_calls_get_a_longer_timeout_than_status_probes():
     di embedding freddo ci mette 3-5s e il timeout era fisso a 3s."""
     assert cli.IPC_TOOL_TIMEOUT > cli.IPC_TIMEOUT
     assert cli.IPC_TOOL_TIMEOUT >= 30.0
+
+
+def test_a_call_queued_past_the_daemon_clock_never_runs(monkeypatch):
+    """2026-12-03: the lock wait was outside the 60 s, so a caller timed out
+    on a call still queued, and the write landed after the error. Now the
+    daemon's clock covers the queue, and the caller outwaits it."""
+    import asyncio
+    from gray_matter import server
+    assert cli.IPC_TOOL_TIMEOUT > cli.WORKER_TIMEOUT
+    monkeypatch.setattr(server, "WORKER_TIMEOUT", 0.2)
+    ran = []
+    monkeypatch.setattr(server, "_worker_for", lambda name: ran.append(name))
+
+    async def go():
+        lock = server._worker_locks.setdefault("probe", asyncio.Lock())
+        await lock.acquire()          # another call holds the pipe
+        try:
+            return await server._call_server_async("probe", "store_turn", {}, user=True)
+        finally:
+            lock.release()
+
+    out = asyncio.run(go())
+    server._worker_locks.pop("probe", None)
+    assert "not run" in out and ran == []

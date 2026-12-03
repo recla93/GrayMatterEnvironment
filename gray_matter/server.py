@@ -49,7 +49,7 @@ _cfg = _settings.load()
 from gray_matter.cli import (GRAY_MATTER_HOST, GRAY_MATTER_PORT,  # noqa: E402
                              GRAY_MATTER_PORT_SPAN, resolve_port, write_port_file,
                              clear_port_file, port_is_free, gm_answers,
-                             _send_ipc, IPC_TOOL_TIMEOUT)
+                             _send_ipc, IPC_TOOL_TIMEOUT, WORKER_TIMEOUT)
 from gray_matter import ipcauth as _ipcauth  # noqa: E402
 HEARTBEAT_INTERVAL = _cfg["heartbeat_interval"]  # seconds
 HEARTBEAT_TIMEOUT = 15.0  # seconds — after 3 missed beats, mark dead
@@ -917,12 +917,22 @@ async def _call_server_async(server_name: str, tool_name: str, arguments: dict,
     if shared is not None:
         return shared
     lock = _worker_locks.setdefault(server_name, asyncio.Lock())
-    async with lock:                              # one request at a time per pipe
+    # get_running_loop, not get_event_loop: all three call sites are inside
+    # coroutines, and get_event_loop() is deprecated when a loop is already
+    # running (3.12+) — on 3.14 the no-loop case raises outright.
+    loop = asyncio.get_running_loop()
+    # One clock for the queue AND the run (2026-12-03). The wait for the lock
+    # used to be free, so a caller's 60 s ran out while the call was still
+    # queued here: the model read an error, and the write landed after it.
+    # The caller waits IPC_TOOL_TIMEOUT, longer than this: an error it sees
+    # comes from here, and a call that never got the lock never ran.
+    deadline = loop.time() + WORKER_TIMEOUT
+    try:
+        await asyncio.wait_for(lock.acquire(), WORKER_TIMEOUT)
+    except TimeoutError:
+        return f"[{server_name}] error: busy for {WORKER_TIMEOUT:.0f}s, not run"
+    try:                                          # one request at a time per pipe
         p = _worker_for(server_name)
-        # get_running_loop, not get_event_loop: all three call sites are inside
-        # coroutines, and get_event_loop() is deprecated when a loop is already
-        # running (3.12+) — on 3.14 the no-loop case raises outright.
-        loop = asyncio.get_running_loop()
 
         def _io() -> str:
             p.stdin.write(json.dumps({"tool": tool_name, "args": arguments,
@@ -932,12 +942,15 @@ async def _call_server_async(server_name: str, tool_name: str, arguments: dict,
 
         try:
             # First Neuron call loads fastembed -> allow headroom.
-            resp_line = await asyncio.wait_for(loop.run_in_executor(None, _io), timeout=60)
+            resp_line = await asyncio.wait_for(loop.run_in_executor(None, _io),
+                                               timeout=max(1.0, deadline - loop.time()))
         except Exception as e:  # noqa: BLE001 — timeout or pipe error: drop the worker
             _reap_worker(p)
             _workers.pop(server_name, None)
             _registry.mark_dead(server_name)
-            return f"[{server_name}] error: {e}"
+            return f"[{server_name}] error: {e or type(e).__name__}"
+    finally:
+        lock.release()
 
     if not resp_line:
         _registry.mark_dead(server_name)
@@ -986,7 +999,7 @@ async def _fetch_tool_schemas(server_name: str) -> dict:
             return p.stdout.readline()
 
         try:
-            resp_line = await asyncio.wait_for(loop.run_in_executor(None, _io), timeout=60)
+            resp_line = await asyncio.wait_for(loop.run_in_executor(None, _io), timeout=WORKER_TIMEOUT)
         except Exception:  # noqa: BLE001 — pipe/timeout: leave schemas unknown
             # Drop the worker as _call_server_async does: the executor thread
             # is still reading its pipe and would take the NEXT call's answer.
@@ -1826,7 +1839,7 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
         """One connection = one task (2026-08-25).
 
         Two bugs in the previous serial shape: (1) every request was awaited to
-        completion — a long `call` (up to IPC_TOOL_TIMEOUT=60s) queued pings and
+        completion — a long `call` (up to WORKER_TIMEOUT=60s) queued pings and
         heartbeats for EVERYONE, and the monitor marked servers dead that were
         merely waiting in line; (2) any exception outside
         (json.JSONDecodeError, KeyError) — a TypeError on a runaway field, a

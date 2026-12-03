@@ -131,7 +131,8 @@ def gm_answers(host: str, port: int, timeout: float = 0.4) -> bool:
 # paga i 3-5s del primo caricamento — con il vecchio timeout fisso a 3s il primo
 # gm-neuron falliva SEMPRE con "timed out".
 IPC_TIMEOUT = 3.0
-IPC_TOOL_TIMEOUT = 60.0
+WORKER_TIMEOUT = 60.0           # the daemon's clock for one tool call: queue + run
+IPC_TOOL_TIMEOUT = WORKER_TIMEOUT + 15  # a caller outwaits it: its errors are the daemon's
 FAST_CONNECT = 0.5               # opt-in connect timeout for callers that must fail fast (see _send_raw)
 MAX_RESPONSE = 64 * 1024 * 1024  # bytes a response header may announce
 

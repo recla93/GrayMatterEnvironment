@@ -26,7 +26,15 @@ def _assistant(*blocks):
 
 
 def _tool(name, **inp):
-    return {"type": "tool_use", "name": name, "input": inp}
+    return {"type": "tool_use", "id": inp.pop("id", "t1"), "name": name, "input": inp}
+
+
+def _answer(text, tid="t1"):
+    return {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": tid, "content": [{"type": "text", "text": text}]}]}}
+
+
+SAVED = _answer("Turn 9 saved. Nodes: 3, Links: 2\nfacts: 1 saved — #abcd1234 fix")
 
 
 def _stop(tmp_path, *entries, **payload):
@@ -46,9 +54,25 @@ def test_a_fact_saved_after_the_prompt_lets_the_turn_end(tmp_path):
     fact = _tool("mcp__gray-matter__store_turn",
                  facts=[{"kind": "fix", "text": "x", "concepts": ["test"]}])
     assert _stop(tmp_path, USER, _assistant(_tool("Bash", command="pytest")), RESULT,
-                 _assistant(fact), RESULT) == ""
+                 _assistant(fact), SAVED) == ""
     legacy = _tool("mcp__neuron__store_turn", topic="t", keywords=["k"], episode="un fatto")
-    assert _stop(tmp_path, USER, _assistant(_tool("Bash")), RESULT, _assistant(legacy)) == ""
+    assert _stop(tmp_path, USER, _assistant(_tool("Bash")), RESULT, _assistant(legacy), SAVED) == ""
+
+
+def test_a_store_turn_that_failed_is_not_a_save(tmp_path):
+    """2026-12-03: a call rejected by the schema, or timed out, counted as
+    saved, so the reminder kept quiet on a turn that kept nothing."""
+    fact = _tool("mcp__gray-matter__store_turn",
+                 facts=[{"kind": "pending", "text": "x", "concepts": ["test"]}])
+    work = (USER, _assistant(_tool("Edit", id="e1")), _answer("ok", "e1"), _assistant(fact))
+    for failed in ("Input validation error: 'pending' is not one of [...]",
+                   "[neuron] error: timed out",
+                   "Turn 9 saved. Nodes: 3, Links: 2\nfacts: 0 saved — this turn left no fact"):
+        assert _stop(tmp_path, *work, _answer(failed)) == mh.REMIND, failed
+    retry = _tool("mcp__gray-matter__store_turn", id="t2",
+                  facts=[{"kind": "fact", "text": "x", "concepts": ["test"]}])
+    assert _stop(tmp_path, *work, _answer("[neuron] error: timed out"),
+                 _assistant(retry), _answer("facts: 1 saved — #abcd1234 fact", "t2")) == ""
 
 
 def test_keywords_alone_are_not_a_fact(tmp_path):
@@ -59,7 +83,7 @@ def test_keywords_alone_are_not_a_fact(tmp_path):
 
 def test_a_fact_of_an_earlier_turn_does_not_count(tmp_path):
     fact = _tool("mcp__gray-matter__store_turn", facts=[{"kind": "fact", "text": "x", "concepts": ["a"]}])
-    assert _stop(tmp_path, USER, _assistant(fact), RESULT,
+    assert _stop(tmp_path, USER, _assistant(fact), SAVED,
                  USER, _assistant(_tool("Edit")), RESULT) == mh.REMIND
 
 

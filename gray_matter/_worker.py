@@ -145,8 +145,9 @@ def main() -> None:
                 if _mutations >= _CHECKPOINT_EVERY:
                     try:
                         reg.save_all()
-                    except Exception:  # noqa: BLE001 — mai rompere il turno
-                        pass
+                    except Exception as e:  # noqa: BLE001 — mai rompere il turno
+                        # ...ma non in silenzio: stderr è il log del daemon.
+                        print(f"[worker] checkpoint failed: {e!r}", file=sys.stderr, flush=True)
                     _mutations = 0
             result = resp.root if hasattr(resp, "root") else resp
             text = ""

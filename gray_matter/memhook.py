@@ -98,7 +98,8 @@ def chosen_context(payload: dict) -> str:
         for b in _blocks(e) if isinstance(e, dict) else []:
             if b.get("type") == "tool_use" and str(b.get("name", "")).endswith("switch_context"):
                 asked[b.get("id")] = str((b.get("input") or {}).get("context") or "")
-            elif b.get("type") == "tool_result" and b.get("tool_use_id") in asked                     and "Switched to context" in json.dumps(b.get("content"), ensure_ascii=False):
+            elif (b.get("type") == "tool_result" and b.get("tool_use_id") in asked
+                  and "Switched to context" in json.dumps(b.get("content"), ensure_ascii=False)):
                 found = asked[b["tool_use_id"]] or found
     return found
 
@@ -255,10 +256,16 @@ def _wrote_fact(b: dict) -> bool:
     return bool(a.get("facts")) or bool(str(a.get("episode") or "").strip())
 
 
+# The answer of a store_turn that kept at least one fact. A failed call (a
+# schema rejection, a timeout, a validation error) is not a save: until
+# 2026-12-03 the call alone counted, and a lost turn silenced the reminder.
+SAVED = re.compile(r"facts: [1-9]\d* saved")
+
+
 def last_turn(entries: list) -> tuple[str, bool, int, int]:
     """For the last real user message: (its text, a fact was saved after it,
     tool calls that did work — memory tools excluded —, characters answered)."""
-    prompt, wrote, work, chars = "", False, 0, 0
+    prompt, wrote, work, chars, asked = "", False, 0, 0, set()
     for e in entries:
         if _is_user_turn(e):
             c = (e.get("message") or {}).get("content")
@@ -266,11 +273,17 @@ def last_turn(entries: list) -> tuple[str, bool, int, int]:
                 b.get("text", "") for b in _blocks(e) if b.get("type") == "text")
             wrote, work, chars = False, 0, 0
             continue
+        if e.get("type") == "user":
+            wrote = wrote or any(
+                b.get("type") == "tool_result" and b.get("tool_use_id") in asked
+                and SAVED.search(json.dumps(b.get("content"), ensure_ascii=False))
+                for b in _blocks(e))
+            continue
         if e.get("type") != "assistant":
             continue
         for b in _blocks(e):
             if _wrote_fact(b):
-                wrote = True
+                asked.add(b.get("id"))
             elif b.get("type") == "tool_use" and not _is_memory_tool(str(b.get("name", ""))):
                 work += 1
             elif b.get("type") == "text":
