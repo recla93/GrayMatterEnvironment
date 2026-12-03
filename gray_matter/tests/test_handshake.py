@@ -211,6 +211,72 @@ def test_registry_failures_are_silent(monkeypatch, tmp_path):
     assert m.installed_slugs() == {"neuron"}, "a broken file must not hide a good one"
 
 
+def test_a_paused_neurag_is_not_announced(monkeypatch, tmp_path, capsys):
+    """Paused since 2026-12-02: still in the registry, but the gateway does not
+    serve it, so the hook must not send the model to knowledge_query."""
+    m = _hook()
+    reg = tmp_path / "reg"
+    reg.mkdir()
+    for k in ("gray-matter", "neuron", "neurag"):
+        (reg / (k + ".json")).write_text(
+            '{"key":"%s","status":"installed","version":"1.0.0"}' % k, encoding="utf-8")
+    monkeypatch.setattr(m, "_gme_root", lambda: reg)
+    monkeypatch.setattr(m, "_session_id", lambda: "")
+    monkeypatch.setenv("GM_NO_UPDATE_CHECK", "1")
+    monkeypatch.delenv("GM_WITH_NEURAG", raising=False)
+    with pytest.raises(SystemExit):
+        m.main()
+    out = capsys.readouterr().out
+    assert "store_turn" in out and "knowledge_query" not in out, out
+    monkeypatch.setenv("GM_WITH_NEURAG", "1")
+    with pytest.raises(SystemExit):
+        m.main()
+    assert "knowledge_query" in capsys.readouterr().out
+
+
+# --- the update notice --------------------------------------------------------
+
+_RELEASES = [
+    {"tag_name": "neuron-v7.1.0", "html_url": "https://x/neuron-v7.1.0"},
+    {"tag_name": "neuron-v7.0.10", "html_url": "https://x/neuron-v7.0.10"},
+    {"tag_name": "neuron-v8.0.0", "prerelease": True, "html_url": "https://x/pre"},
+    {"tag_name": "gray_matter-v1.11.0", "html_url": "https://x/gm"},
+    {"tag_name": "neurag-v9.9.9", "html_url": "https://x/neurag"},
+]
+
+
+def test_the_notice_names_only_the_installed_tools_that_are_behind(monkeypatch, tmp_path):
+    monkeypatch.delenv("GM_NO_UPDATE_CHECK", raising=False)
+    m = _hook()
+    out = m.update_notice({"neuron": "7.0.0", "gray-matter": "1.11.0"},
+                          fetch=lambda: _RELEASES, stamp=tmp_path / "s", today="2026-12-03")
+    assert "neuron 7.1.0 (installed 7.0.0): https://x/neuron-v7.1.0" in out, out
+    assert "gray-matter" not in out, "an up-to-date tool is not named"
+    assert "neurag" not in out, "a tool that is not installed is not named"
+    assert "8.0.0" not in out, "a prerelease is not offered"
+
+
+def test_the_notice_asks_at_most_once_a_day_and_fails_silently(monkeypatch, tmp_path):
+    monkeypatch.delenv("GM_NO_UPDATE_CHECK", raising=False)
+    m = _hook()
+    calls = []
+
+    def down():
+        calls.append(1)
+        raise OSError("offline")
+
+    v = {"neuron": "7.0.0"}
+    assert m.update_notice(v, fetch=down, stamp=tmp_path / "s", today="2026-12-03") == ""
+    assert m.update_notice(v, fetch=down, stamp=tmp_path / "s", today="2026-12-03") == ""
+    assert len(calls) == 1, "an offline day costs one request, not one per session"
+    m.update_notice(v, fetch=down, stamp=tmp_path / "s", today="2026-12-04")
+    assert len(calls) == 2, "the next day asks again"
+
+    monkeypatch.setenv("GM_NO_UPDATE_CHECK", "1")
+    assert m.update_notice(v, fetch=down, stamp=tmp_path / "t", today="2026-12-05") == ""
+    assert len(calls) == 2, "the opt-out sends nothing"
+
+
 def test_only_one_hook_speaks_per_session(tmp_path):
     """Il bug del 2026-08-03: la sessione si apriva con lo STESSO blocco due
     volte, perché il plugin Cowork registra questo script da CLAUDE_PLUGIN_ROOT

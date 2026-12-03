@@ -2085,8 +2085,17 @@ def _init_options() -> InitializationOptions:
             notification_options=NotificationOptions(),
             experimental_capabilities={},
         ),
-        instructions=GM_INSTRUCTIONS,
+        instructions=gm_instructions(),
     )
+
+
+def gm_instructions() -> str:
+    """GM_INSTRUCTIONS without NeuRAG while it is paused: announcing
+    knowledge_query sent the model to a tool the gateway does not serve."""
+    if "neurag" not in paused_subservers():
+        return GM_INSTRUCTIONS
+    return (GM_INSTRUCTIONS.replace(" + NeuRAG (knowledge base)", "")
+            .replace("knowledge_query(query) searches the user's own documents.\n", "\n"))
 
 
 def _ensure_daemon(wait: float = 5.0) -> bool:

@@ -352,6 +352,16 @@ class TestGMPlusSingleTool:
         with pytest.raises(RuntimeError, match="paused"):
             srv._worker_for("neurag")
 
+    def test_a_paused_neurag_is_not_announced(self, monkeypatch):
+        """The instructions sent the model to knowledge_query, a tool not served."""
+        from gray_matter import server as srv
+        monkeypatch.delenv("GM_WITH_NEURAG", raising=False)
+        text = srv.gm_instructions()
+        assert "knowledge_query" not in text and "NeuRAG" not in text, text
+        assert "store_turn" in text
+        monkeypatch.setenv("GM_WITH_NEURAG", "1")
+        assert "knowledge_query" in srv.gm_instructions()
+
     def test_registry_neuron_only(self):
         """With only neuron in registry, pulse has one task (not zero)."""
         from gray_matter.registry import Registry

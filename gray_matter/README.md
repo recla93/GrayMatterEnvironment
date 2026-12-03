@@ -369,6 +369,7 @@ gray-matter config get flash_min_gap
 |---|---|---|
 | `GM_PREWARM` | `"1"` | Set `"0"` to disable worker pre-warming |
 | `GM_HOME` | `%USERPROFILE%\GrayMatterEnvironment\graymatter` (Win) / `~/.local/share/GrayMatterEnvironment/graymatter` | Gray Matter's data folder |
+| `GM_NO_UPDATE_CHECK` | unset | Set `"1"` to stop the daily update notice. Once a day the first session sends one anonymous GET to the public GitHub releases of this repo (no id, no data of yours) and, if an installed tool is behind, names it with its release page. It never downloads or installs anything. |
 | `GM_TOOLS` | `core` | `all` also announces Gray Matter's own tools (`gray_matter_pulse`, `_status`, `_bridge`) |
 | `GRAY_MATTER_BRIDGES` | `<GM_HOME>/bridges.db` | Override bridges store path |
 
