@@ -66,10 +66,19 @@ jobs:
       - run: pip install build
       - run: python -m build           # dist/*.whl + dist/*.tar.gz
       - run: python -m pip install dist/*.whl && python -c "import gray_matter; print(gray_matter.__version__)"
+      # The page shows the version's CHANGELOG section, and its compare link
+      # starts at the previous release of THIS tool: GitHub's generated notes
+      # were a bare link that compared against the newest tag of any tool.
+      - name: Release notes from the CHANGELOG
+        working-directory: .
+        run: |
+          set -eu
+          python tools/release_notes.py gray_matter "${GITHUB_REF#refs/tags/}" > notes.md
+          python tools/release_notes.py gray_matter "${GITHUB_REF#refs/tags/}" recla93/gray-matter > notes-mirror.md
       - uses: softprops/action-gh-release@v2
         with:
           files: gray_matter/dist/*                # gray-matter wheel + sdist
-          generate_release_notes: true
+          body_path: notes.md
 
       # Il tag arriva sul mirror SOLO ORA, a Release pubblicata. Finche' e'
       # stato in mirror.yml partiva in parallelo al gate: neuron-v6.4.3 e'
@@ -100,7 +109,7 @@ jobs:
       # Releases di recla93/gray-matter restava ferma all'ultima release fatta a mano
       # (agosto) mentre i tag avanzavano: chi apriva quel repo vedeva "Latest
       # vX" con il codice tre versioni avanti. Stessi artefatti del Release
-      # qui sopra; le note le genera GitHub dalla storia del mirror.
+      # qui sopra; le note sono la sezione del CHANGELOG, link sul mirror.
       - name: Release sul mirror
         if: steps.mirror.outputs.tag != ''
         uses: softprops/action-gh-release@v2
@@ -109,5 +118,5 @@ jobs:
           token: ${{ secrets.MIRROR_TOKEN }}
           tag_name: ${{ steps.mirror.outputs.tag }}
           files: gray_matter/dist/*
-          generate_release_notes: true
+          body_path: notes-mirror.md
           make_latest: true

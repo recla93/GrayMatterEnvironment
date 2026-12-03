@@ -97,10 +97,19 @@ jobs:
             echo "::error::pyproject pins pyturso==$pin but vendor/ holds $whl: rebuild it (vendor/README.md)"; exit 1;;
           esac
           cp vendor/pyturso-*-win_amd64.whl dist/
+      # The page shows the version's CHANGELOG section, and its compare link
+      # starts at the previous release of THIS tool: GitHub's generated notes
+      # were a bare link that compared against the newest tag of any tool.
+      - name: Release notes from the CHANGELOG
+        working-directory: .
+        run: |
+          set -eu
+          python tools/release_notes.py neuron "${GITHUB_REF#refs/tags/}" > notes.md
+          python tools/release_notes.py neuron "${GITHUB_REF#refs/tags/}" recla93/Neuron > notes-mirror.md
       - uses: softprops/action-gh-release@v2
         with:
           files: neuron/dist/*                # neuron wheel + sdist + the vendored pyturso win wheel
-          generate_release_notes: true
+          body_path: notes.md
 
       # Il tag arriva sul mirror SOLO ORA, a Release pubblicata. Finche' e'
       # stato in mirror.yml partiva in parallelo al gate: neuron-v6.4.3 e'
@@ -131,7 +140,7 @@ jobs:
       # Releases di recla93/Neuron restava ferma all'ultima release fatta a mano
       # (agosto) mentre i tag avanzavano: chi apriva quel repo vedeva "Latest
       # vX" con il codice tre versioni avanti. Stessi artefatti del Release
-      # qui sopra; le note le genera GitHub dalla storia del mirror.
+      # qui sopra; le note sono la sezione del CHANGELOG, link sul mirror.
       - name: Release sul mirror
         if: steps.mirror.outputs.tag != ''
         uses: softprops/action-gh-release@v2
@@ -140,5 +149,5 @@ jobs:
           token: ${{ secrets.MIRROR_TOKEN }}
           tag_name: ${{ steps.mirror.outputs.tag }}
           files: neuron/dist/*
-          generate_release_notes: true
+          body_path: notes-mirror.md
           make_latest: true
