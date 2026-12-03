@@ -32,8 +32,7 @@ _FRESH_TTL = float(os.environ.get("GM_WORKER_FRESH_TTL", "5"))
 # disco, cosi' anche un kill sporco del processo (niente shutdown via pipe)
 # perde al massimo l'ultimo intervallo, non l'intera sessione. 0 = off.
 _CHECKPOINT_EVERY = int(os.environ.get("GM_WORKER_CHECKPOINT", "8"))
-_MUTATING = {"store_turn", "consolidate", "prune", "merge", "dedup",
-             "confirm", "dismiss"}
+_MUTATING = {"store_turn", "consolidate", "merge", "confirm", "dismiss"}
 _mutations = 0
 
 
