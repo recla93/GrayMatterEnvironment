@@ -40,6 +40,11 @@ $ErrorActionPreference = "Stop"
 # pip failures are judged by $LASTEXITCODE, as every caller already does.
 function Invoke-Pip {
     $ErrorActionPreference = "Continue"     # function scope only
+    # setuptools reuses <src>/build/lib and never drops a file deleted from the
+    # source, so the wheel shipped it again (03/12: state.py, engine.py, modes.py).
+    foreach ($a in $args) {
+        if ("$a" -and (Test-Path (Join-Path "$a" "pyproject.toml"))) { Remove-Item -Recurse -Force (Join-Path "$a" "build") -ErrorAction SilentlyContinue }
+    }
     & $VPy -m pip @args
 }
 # The apps whose MCP servers the install stops: named at the end, so the user

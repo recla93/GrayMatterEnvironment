@@ -77,6 +77,8 @@ fi
 echo "Using: $PY ($("$PY" --version 2>&1))"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
+# setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
+rm -rf "$HERE/build"
 ROOT=$(cd "$HERE/.." && pwd)
 # Il repo GM (zip GitHub) BUNDLE-A entrambi i tool come sottocartelle: cercali
 # prima DENTRO il repo ($HERE), poi come sibling ($ROOT, checkout multi-repo).
@@ -311,6 +313,7 @@ install_peer() {  # $1 = dir sorgente, $2 = nome per i messaggi
     # pull a shared dep past GM's cap (an old Neuron with an uncapped
     # `mcp>=1.28` dragged in mcp 2.x and broke GM's server import). pip only
     # warns and exits 0 — feed the peer's own caps, and see the pip check below.
+    rm -rf "$1/build"             # stale build/lib re-ships deleted files
     CONS=""; [ -f "$1/constraints.txt" ] && CONS="-c $1/constraints.txt"
     # shellcheck disable=SC2086
     "$VPY" -m pip install $FINDLINKS $CONS $(repair_args "$PEER_FORCE") "$1" \

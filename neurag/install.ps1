@@ -11,6 +11,8 @@
 param([switch]$Force, [switch]$Clear, [string]$EmbedModel = "")
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
+Remove-Item -Recurse -Force (Join-Path $Here "build") -ErrorAction SilentlyContinue
 
 # PAUSED since 2026-12-02: the models did not use NeuRAG and its worker cost
 # ~700 MB, so the suite is Gray Matter + Neuron. The code stays here and comes

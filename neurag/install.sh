@@ -10,6 +10,8 @@
 #                       CODE only — graphs/knowledge.db/bridges are never touched.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
+# setuptools reuses build/lib and never drops a file deleted from the source: wipe it so the wheel matches the source.
+rm -rf "$HERE/build"
 
 # PAUSED since 2026-12-02: the models did not use NeuRAG and its worker cost
 # ~700 MB, so the suite is Gray Matter + Neuron. The code stays here and comes
