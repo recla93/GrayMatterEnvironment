@@ -8,6 +8,8 @@ Steps, each in its own process:
   deps          tools/deps.py --check: identical client twins, guidance only names the
                 I/O contract, removed names do not come back (seconds; runs first)
   suite:<tool>  pytest of neuron, gray_matter, neurag, one process each (never together)
+  standalone    tools/standalone.py: the CI's Standalone job, each tool from a copy outside
+                the tree with its siblings uninstalled (~2 min; 02/12 went red only in CI)
   bench         neuron/bench --mode message, on recall.json and on the procedure
                 task set recall_proc.json (ADR-022), each against the newest saved result of the
                 same set: recall and full not lower, noise and off-topic not higher
@@ -135,10 +137,17 @@ def smoke(oc_turn: bool):
     return fn
 
 
+def standalone():
+    """The CI's Standalone job: each tool from a copy outside the tree (02/12)."""
+    p = run([sys.executable, "tools/standalone.py"], timeout=1800)
+    lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
+    return p.returncode == 0, " | ".join(ln.split(None, 1)[1][:90] for ln in lines) or p.stderr[-200:]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--oc-turn", action="store_true", help="add a real OpenCode turn to the smoke")
-    ap.add_argument("--skip", default="", help="comma-separated: deps, suite, bench, replay, smoke")
+    ap.add_argument("--skip", default="", help="comma-separated: deps, suite, standalone, bench, replay, smoke")
     a = ap.parse_args(argv)
     skip = {s for s in a.skip.split(",") if s}
     sys.stdout.reconfigure(encoding="utf-8")
@@ -147,6 +156,8 @@ def main(argv=None) -> int:
     if "suite" not in skip:
         for tool in ("neuron", "gray_matter", "neurag"):
             step(f"suite:{tool}", suite(tool))
+    if "standalone" not in skip:
+        step("standalone", standalone)
     if "bench" not in skip:
         step("bench", bench())
         step("bench:procedures", bench("recall_proc.json"))   # ADR-022
