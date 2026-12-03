@@ -277,6 +277,7 @@ def test_gm_installs_neurag_only_when_a_developer_asks(suffix):
     assert venv_probe not in src, f"gray_matter/install{suffix}: an upgrade still keeps NeuRAG"
 
 
+@pytest.mark.skipif("neurag" not in PRESENT, reason="NeuRAG absent in this reduced tree")
 @pytest.mark.parametrize("suffix", [".ps1", ".sh"])
 def test_neurag_own_installer_stops_while_paused(suffix):
     src = _read("neurag", suffix)
