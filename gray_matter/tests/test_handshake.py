@@ -561,6 +561,10 @@ def test_the_install_wires_the_memory_hook(monkeypatch, tmp_path):
         ours = [c for c in _cmds(body, event) if "gm_memhook" in c]
         assert len(ours) == 1, f"{event}: {ours}"
         assert f' -I "{hook}" {mode}' in ours[0], ours[0]
+    # 03/12: one entry per action, each behind its own `if`, never on every Bash call
+    pre = [h for g in body["hooks"]["PreToolUse"] for h in g["hooks"] if "gm_memhook" in h["command"]]
+    assert sorted((h["command"].rsplit(" ", 1)[1], h["if"]) for h in pre) == [
+        ("commit", "Bash(git commit*)"), ("push", "Bash(git push*)")], pre
 
 
 def test_uninstall_scrubs_every_event_we_registered(monkeypatch, tmp_path):
@@ -585,7 +589,8 @@ def test_uninstall_scrubs_every_event_we_registered(monkeypatch, tmp_path):
     executor._scrub_claude_settings(dry_run=False)
 
     body = json.loads(settings.read_text(encoding="utf-8-sig"))
-    for event in ("SessionStart", "UserPromptSubmit", "PreCompact", "Stop", "PostToolUseFailure"):
+    for event in ("SessionStart", "UserPromptSubmit", "PreCompact", "Stop", "PostToolUseFailure",
+                  "PreToolUse"):
         left = [c for c in _cmds(body, event)
                 if any(m in c for m in ("neuron_sessionstart_hook",
                                         "neuron_reminder_hook", "gm_memhook"))]

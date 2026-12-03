@@ -549,10 +549,13 @@ _MEMHOOK_EVENTS = (("UserPromptSubmit", "recall"), ("Stop", "save"))
 # P3.11: the recall on a failed tool call. Claude Code only: Codex and Kimi have
 # no such event (OpenCode gets it from the plugin's `session.tool.failed`).
 _MEMHOOK_FAILURE = ("PostToolUseFailure", "failure")
+# 03/12: the lessons before a commit or a push. Claude Code only. The `if`
+# filter keeps the hook off every other shell command (a start costs ~185 ms).
+_MEMHOOK_ACTIONS = (("commit", "Bash(git commit*)"), ("push", "Bash(git push*)"))
 
 
 def _upsert_hook_group(cfg: dict, event: str, matcher: str | None,
-                       marker: str, command: str) -> bool:
+                       marker: str, command: str, only_if: str | None = None) -> bool:
     """Upsert OUR entry for `event`. True when cfg changed.
 
     Matching is on the SCRIPT NAME, not on the whole command: GM registers with
@@ -567,7 +570,8 @@ def _upsert_hook_group(cfg: dict, event: str, matcher: str | None,
     groups = cfg.setdefault("hooks", {}).setdefault(event, [])
     if not isinstance(groups, list):
         return False
-    fresh: dict = {"hooks": [{"type": "command", "command": command}]}
+    fresh: dict = {"hooks": [{"type": "command", "command": command,
+                              **({"if": only_if} if only_if else {})}]}
     if matcher:
         fresh = {"matcher": matcher, **fresh}
     ours = [g for g in groups
@@ -631,7 +635,7 @@ def _deploy_claude_code(src: Path, dry_run: bool) -> tuple[list[str], str]:
     memhook_dest = dest.parent / _MEMHOOK
     deployed = [str(dest), str(memhook_dest)]
     if dry_run:
-        return deployed, "hooks copied + SessionStart/UserPromptSubmit/Stop/PostToolUseFailure registered"
+        return deployed, "hooks copied + SessionStart/UserPromptSubmit/Stop/PostToolUseFailure/PreToolUse registered"
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dest)
     shutil.copy2(Path(__file__).with_name("memhook.py"), memhook_dest)
@@ -657,6 +661,12 @@ def _deploy_claude_code(src: Path, dry_run: bool) -> tuple[list[str], str]:
                               f'"{sys.executable}" -I "{memhook_dest}" {mode}'):
             changed = True
             added.append(f"{event}({mode})")
+    for what, rule in _MEMHOOK_ACTIONS:
+        # The marker names the action: both entries run the same script.
+        if _upsert_hook_group(cfg, "PreToolUse", "Bash", f'{_MEMHOOK}" action {what}',
+                              f'"{sys.executable}" -I "{memhook_dest}" action {what}', rule):
+            changed = True
+            added.append(f"PreToolUse({what})")
     if not changed:
         return deployed, "hooks refreshed (already registered)"
     settings.parent.mkdir(parents=True, exist_ok=True)
@@ -1046,7 +1056,8 @@ def _scrub_claude_settings(dry_run: bool, settings: "Path | None" = None) -> Non
         return
     markers = ("neuron_sessionstart_hook", _REMINDER_HOOK[:-3], _MEMHOOK[:-3])
     dirty = False
-    for event in ("SessionStart", *(e for e, _ in _REMINDER_EVENTS), "Stop", _MEMHOOK_FAILURE[0]):
+    for event in ("SessionStart", *(e for e, _ in _REMINDER_EVENTS), "Stop", _MEMHOOK_FAILURE[0],
+                  "PreToolUse"):
         groups = (cfg.get("hooks") or {}).get(event)
         if not groups:
             continue

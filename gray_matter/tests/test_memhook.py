@@ -363,3 +363,51 @@ def test_the_chosen_context_is_the_latest_switch_in_the_transcript(tmp_path):
     assert M.chosen_context({"transcript_path": str(t), "context": "qwen"}) == "qwen"
     assert M.chosen_context({"transcript_path": str(tmp_path / "none.jsonl")}) == ""
     assert M._scope({"transcript_path": str(t), "cwd": ""}) == {"_scope": "arbor"}
+
+
+# --- PreToolUse (03/12): the lessons before a commit or a push --------------
+
+LESSONS = ("facts: [procedure] When about to push: run python tools/gate.py (push) #fe478fe4 (23/11) | "
+           "[decision] Teaser v3 structure for the logo video (video) #11111111 | "
+           "[fix] before a push, check the last CI run of every workflow (gate) #c936e7fe")
+
+
+def _push(tmp_path, *entries, cmd="git push origin main"):
+    t = tmp_path / "t.jsonl"
+    t.write_text("\n".join(json.dumps(e) for e in (USER, *entries)), encoding="utf-8", newline="\n")
+    return mh.action({"transcript_path": str(t), "tool_input": {"command": cmd}}, "push")
+
+
+def test_the_first_push_of_a_session_is_refused_once_with_its_lessons(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(mh, "_ipc", lambda msg: asked.append(msg) or LESSONS)
+    out = _push(tmp_path)
+    assert out.startswith("[memory] before git push") and "#fe478fe4" in out and "#c936e7fe" in out
+    assert "#11111111" not in out, "a fact that does not name the action is noise"
+    assert asked[0]["args"]["topic"] == "git push"
+    refused = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "p1", "is_error": True, "content": out}]}}
+    assert _push(tmp_path, refused) == "", "the same command again must go through"
+
+
+def test_no_lesson_no_refusal_and_other_commands_pass(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "_ipc", lambda msg: "facts: [decision] Teaser v3 (video) #11111111")
+    assert _push(tmp_path) == ""
+    monkeypatch.setattr(mh, "_ipc", lambda msg: LESSONS)
+    assert _push(tmp_path, cmd="git status && ls") == "", "the `if` filter is best-effort"
+    assert mh.action({"transcript_path": str(tmp_path / "none.jsonl"),
+                      "tool_input": {"command": "git push"}}, "push") == "", "no transcript, no refusal"
+
+
+def test_the_action_output_is_a_pretooluse_deny(monkeypatch):
+    import io
+    import sys
+    monkeypatch.setattr(mh, "action", lambda p, what: f"ricorda {what}")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{}')))
+    buf = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(buf, encoding="utf-8"))
+    mh.main(["memhook", "action", "push"])
+    sys.stdout.flush()
+    assert json.loads(buf.getvalue().decode("utf-8")) == {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny",
+        "permissionDecisionReason": "ricorda push"}}

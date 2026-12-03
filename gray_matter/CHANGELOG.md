@@ -1,6 +1,15 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The lessons come before a commit or a push.** On 03/12 the lessons
+  were in memory and still not applied: the recall starts from the user's
+  message, and "go on" names no topic. The one lesson shown right before
+  its action was the one followed. A PreToolUse hook (Claude Code) now asks
+  memory on `git commit` and `git push`: the first one of a session is
+  refused once, with at most two lessons that name the action as the
+  reason; the same command again goes through. No lesson, no refusal. The
+  hook starts only on those two commands (the settings' `if` filter): a
+  start costs ~185 ms, and a session runs hundreds of shell commands.
 - **A failed `store_turn` no longer silences the reminder.** The Stop hook
   counted the call; now it counts a save only when the answer says at least
   one fact was kept. A call rejected by the client's schema, or timed out,
