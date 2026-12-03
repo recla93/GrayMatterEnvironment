@@ -21,7 +21,6 @@
 | `NEURON_USER_CONTEXT` | `"user"` | `server.py` | Graph of the habits and facts about the user, read from every context |
 | `NEURON_CROSS_FACT_SIM` | `0.60` | `server.py` | A project's recall adds the closest fact of another project when its cosine alone reaches this; `0` turns it off |
 | `NEURON_OUTDATED_AFTER` | `3` | `server.py` | A `progress` fact with this many newer progress facts on one of its concepts is labelled outdated and goes after the current facts; `0` turns it off |
-| `NEURON_TOPIC_SHIFT_THRESHOLD` | `0.3` | `server.py:135` | Cosine distance threshold for topic-shift detection |
 | `NEURON_TANGENTIAL_EXPIRY_TURNS` | `5` | `models.py:45` | Inactive turns before tangential links are pruned |
 | `NEURON_SALIENCE_DECAY_THRESHOLD` | `5` | `models.py:47` | Inactive turns before salience starts decaying |
 | `NEURON_SALIENCE_DECAY_AMOUNT` | `1` | `models.py:48` | Salience points removed per decay tick |
