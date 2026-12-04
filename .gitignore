@@ -17,6 +17,7 @@ dist/
 # Future ideas stay on the developer's disk, never in the repository
 work/design/FutureGMIdeas.md
 work/design/IDEAS.md
+work/design/WORKER-MODEL-2026-12-04.md
 
 # Future work: design docs for work not started (copies in ../idee-future)
 work/design/ADR-011-GM-CONTAINER.md

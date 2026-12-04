@@ -5,7 +5,9 @@
     python tools/gate.py --skip smoke     # a step left out is reported, never passed
 
 Steps, each in its own process:
-  deps          tools/deps.py --check: identical client twins, guidance only names the
+  wheel         tools/vendor_wheel.py rebuilds the vendored Gray Matter wheels; a wheel that
+                is not committed afterwards fails the step: commit it and rerun (runs first)
+  deps         tools/deps.py --check: identical client twins, guidance only names the
                 I/O contract, removed names do not come back (seconds; runs first)
   suite:<tool>  pytest of neuron, gray_matter, neurag, one process each (never together)
   standalone    tools/standalone.py: the CI's Standalone job, each tool from a copy outside
@@ -54,6 +56,19 @@ def step(name: str, fn) -> None:
 def run(cmd: list, timeout: int = 1800) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=REPO, env=CLEAN, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=timeout)
+
+
+VENDOR = ("neuron/src/neuron/_gm_vendor", "neurag/_gm_vendor")
+
+
+def wheel():
+    p = run([sys.executable, "tools/vendor_wheel.py"], timeout=300)
+    if p.returncode != 0:
+        return False, (p.stdout + p.stderr)[-300:]
+    dirty = run(["git", "status", "--porcelain", "--", *VENDOR]).stdout.strip()
+    if dirty:   # the push would carry the old wheel: CI's test_gm_vendor_wheel goes red
+        return False, "rebuilt, not committed: commit " + " and ".join(VENDOR) + ", then rerun"
+    return True, "up to date and committed"
 
 
 def deps():
@@ -147,10 +162,12 @@ def standalone():
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--oc-turn", action="store_true", help="add a real OpenCode turn to the smoke")
-    ap.add_argument("--skip", default="", help="comma-separated: deps, suite, standalone, bench, replay, smoke")
+    ap.add_argument("--skip", default="", help="comma-separated: wheel, deps, suite, standalone, bench, replay, smoke")
     a = ap.parse_args(argv)
     skip = {s for s in a.skip.split(",") if s}
     sys.stdout.reconfigure(encoding="utf-8")
+    if "wheel" not in skip:
+        step("wheel", wheel)
     if "deps" not in skip:
         step("deps", deps)
     if "suite" not in skip:
