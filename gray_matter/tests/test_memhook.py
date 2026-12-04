@@ -10,6 +10,27 @@ def test_acks_commands_and_short_text_are_not_recalled():
     assert mh.worth_recalling("Come mai GM non è partito?")
 
 
+def test_host_written_turns_are_not_recalled():
+    """They are not the user's words: no recall, no ctx vote (03/12, 'arbor')."""
+    for p in ("<side-sessions-event>The session arbor-x finished its turn</side-sessions-event>",
+              "<task-notification>\n<task-id>b1</task-id> completed",
+              '<ci-monitor-event kind="failure">PR 12 failed'):
+        assert not mh.worth_recalling(p), p
+    assert mh.worth_recalling("<div> non si vede nel browser, perché?")
+
+
+def test_the_users_words_after_host_blocks_are_kept():
+    """Real Claude Code turns: the user's message follows the host's reminders."""
+    p = ("<system-reminder>\nLinked sessions now: arbor-probe running\n</system-reminder>\n"
+         "controlla le altre sessioni, abbiamo pushato")
+    assert mh.user_text(p) == "controlla le altre sessioni, abbiamo pushato"
+    assert mh.worth_recalling(p)
+    host = ("<system-reminder>\nThe session arbor-x finished a turn\n</system-reminder>\n"
+            "<side-sessions-event>None of the sessions you started is working")
+    assert mh.user_text(host) == "" and not mh.worth_recalling(host)
+    assert not mh.worth_recalling("<system-reminder>x</system-reminder>\nok")   # an ack stays an ack
+
+
 
 
 

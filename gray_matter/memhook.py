@@ -39,8 +39,25 @@ def _ipc(msg: dict) -> str:
     return "" if not isinstance(r, dict) or "error" in r else str(r.get("result") or "")
 
 
+# What the host writes, not the user: <system-reminder>, <task-notification>,
+# <side-sessions-event>... (a hyphenated tag; HTML a user pastes has none). The
+# user's own words often FOLLOW such blocks ("<system-reminder>Linked sessions
+# now...</system-reminder> Sì, push"), so the blocks are cut and the rest judged.
+# On 03/12 side-session notes voted 'arbor' in a graymatter session (ctx check).
+HOST_BLOCK = re.compile(r"\s*<([a-z]+(?:-[a-z]+)+)[\s>].*?</\1>", re.S)
+HOST_TURN = re.compile(r"\s*<[a-z]+(?:-[a-z]+)+[\s>]")
+
+
+def user_text(prompt: str) -> str:
+    """The prompt without the host's blocks before it; "" for a turn the host wrote."""
+    p = prompt
+    while m := HOST_BLOCK.match(p):
+        p = p[m.end():]
+    return "" if HOST_TURN.match(p) else p.strip()   # an unclosed host block is the host's too
+
+
 def worth_recalling(prompt: str) -> bool:
-    p = prompt.strip()
+    p = user_text(prompt)
     if len(p) < MIN_CHARS or p.startswith("/"):
         return False
     return p.lower().strip(" .!?") not in ACKS
@@ -119,7 +136,7 @@ def recall(payload: dict) -> str:
     profile = None if not (profile_shown or ids) else not profile_shown
     # No ping first: without a daemon the connection is refused at once, and _ipc gives ''.
     # cwd: the KB pointer skips documents already on disk where the model works.
-    return fit(_ipc({"action": "recall", "prompt": prompt[:300], "session": session,
+    return fit(_ipc({"action": "recall", "prompt": user_text(prompt)[:300], "session": session,
                      "profile": profile, "exclude": ids, "cwd": str(payload.get("cwd") or ""),
                      "context": chosen_context(payload)}),
                BUDGET + (0 if profile_shown else PROFILE_BUDGET))

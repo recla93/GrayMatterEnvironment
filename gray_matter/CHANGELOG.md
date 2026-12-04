@@ -1,5 +1,14 @@
 # Changelog — Gray Matter
 
+## Unreleased
+- **Turns the host writes get no recall and no project vote.** Claude Code
+  sends side-session notes, task notifications and CI events as user turns,
+  and puts its `<system-reminder>` blocks before the user's own words. The
+  memory hook now cuts those blocks and judges what is left: a turn with no
+  words of the user gets nothing, and the recall and the ctx check see only
+  the user's text. On 03/12 side-session notes voted `arbor` in a graymatter
+  session.
+
 ## 1.12.0 (2026-12-03)
 - **A daily update notice.** Once a day the first session asks the public
   releases of this repo which installed tools are behind, and names them with
