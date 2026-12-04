@@ -8,6 +8,8 @@
   words of the user gets nothing, and the recall and the ctx check see only
   the user's text. On 03/12 side-session notes voted `arbor` in a graymatter
   session.
+- **A shorter save reminder.** The Stop hook's note after a turn with no fact
+  says the same in 236 characters instead of 433.
 
 ## 1.12.0 (2026-12-03)
 - **A daily update notice.** Once a day the first session asks the public
