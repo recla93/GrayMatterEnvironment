@@ -1585,7 +1585,8 @@ async def _ctx_from_paths(session: str, cwd: str, paths: list) -> str:
 
 
 async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
-                       exclude: "list | None" = None, cwd: str = "", context: str = "") -> str:
+                       exclude: "list | None" = None, cwd: str = "", context: str = "",
+                       around: str = "") -> str:
     """ADR-014: what the UserPromptSubmit hook injects, composed in ONE IPC call.
 
     Context, KB pointer, plus the flash. The KB search needs only
@@ -1616,6 +1617,8 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     args = {"topic": q, "profile": first,      # ADR-015 D7.1: user/habit once per session
             "exclude": sorted(flashed),
             "arm": _TURN_ARM[session]}         # ADR-021: inert while NEURON_FACT_USE_BONUS is 0
+    if around:                                 # the previous exchange: names concepts, never embedded
+        args["around"] = around[:2000]
     # The context the user chose in this session (a switch_context the hook saw)
     # wins over the folder's: the folder is only where a session starts.
     # ...and after it the project the ctx check moved the session to.
@@ -1946,7 +1949,7 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
                         response = {"result": await _hook_recall(
                             str(msg.get("prompt") or ""), str(msg.get("session") or ""),
                             msg.get("profile"), msg.get("exclude"), str(msg.get("cwd") or ""),
-                            str(msg.get("context") or ""))}
+                            str(msg.get("context") or ""), str(msg.get("around") or ""))}
                     except Exception as e:
                         response = {"error": str(e)}
                 elif action == "turn":

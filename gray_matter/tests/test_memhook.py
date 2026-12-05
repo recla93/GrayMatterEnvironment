@@ -432,3 +432,14 @@ def test_the_action_output_is_a_pretooluse_deny(monkeypatch):
     assert json.loads(buf.getvalue().decode("utf-8")) == {"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": "ricorda push"}}
+
+
+def test_previous_exchange_is_the_last_finished_turn():
+    say = lambda t: {"type": "user", "message": {"content": t}}  # noqa: E731
+    entries = [say("primo"), _assistant({"type": "text", "text": "uno"}),
+               say("<system-reminder>x</system-reminder> secondo"), _assistant(_tool("Edit")), RESULT,
+               _assistant({"type": "text", "text": "due"}), say("<task-notification>n</task-notification>"),
+               say("sì, vai")]
+    assert mh.previous_exchange(entries, "sì, vai") == "secondo\n\ndue"
+    assert mh.previous_exchange(entries[:-1], "sì, vai") == "secondo\n\ndue"
+    assert mh.previous_exchange([], "x") == ""

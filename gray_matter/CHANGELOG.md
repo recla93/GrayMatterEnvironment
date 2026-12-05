@@ -1,6 +1,11 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The recall sees what a short reply refers to.** The memory hook reads the
+  previous exchange from Claude Code's transcript and sends it to Neuron as
+  `around`, which then checks whether a fact's concepts were named there as
+  well: after a short "yes, go" a fact about what was agreed is not
+  penalized as off-topic.
 - **Turns the host writes get no recall and no project vote.** Claude Code
   sends side-session notes, task notifications and CI events as user turns,
   and puts its `<system-reminder>` blocks before the user's own words. The

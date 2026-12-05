@@ -138,7 +138,9 @@ def recall(payload: dict) -> str:
     # cwd: the KB pointer skips documents already on disk where the model works.
     return fit(_ipc({"action": "recall", "prompt": user_text(prompt)[:300], "session": session,
                      "profile": profile, "exclude": ids, "cwd": str(payload.get("cwd") or ""),
-                     "context": chosen_context(payload)}),
+                     "context": chosen_context(payload),
+                     "around": previous_exchange(_entries(str(payload.get("transcript_path") or "")),
+                                                 user_text(prompt))}),
                BUDGET + (0 if profile_shown else PROFILE_BUDGET))
 
 
@@ -290,6 +292,28 @@ def _entries(transcript: str) -> list:
         if isinstance(e, dict):
             out.append(e)
     return out
+
+
+def previous_exchange(entries: list, prompt: str = "") -> str:
+    """The user's previous message (last 800 chars) and the text of the reply to
+    it (last 1200): what a short "yes, go" refers to. Neuron only checks which
+    concepts it names (2026-12-05: useful/useless 71/254 on the message alone,
+    80/272 with this). The current message, if the transcript already holds it,
+    is not its own previous one."""
+    turns: list = []
+    for e in entries:
+        if _is_user_turn(e):
+            c = (e.get("message") or {}).get("content")
+            t = user_text(c if isinstance(c, str) else "\n".join(
+                b.get("text", "") for b in _blocks(e) if b.get("type") == "text"))
+            if t:
+                turns.append([t, ""])
+        elif e.get("type") == "assistant" and turns and not e.get("isSidechain"):
+            turns[-1][1] += "".join("\n" + str(b.get("text") or "")
+                                    for b in _blocks(e) if b.get("type") == "text")
+    if turns and not turns[-1][1] and turns[-1][0].strip() == prompt.strip():
+        turns.pop()
+    return f"{turns[-1][0][-800:]}\n{turns[-1][1][-1200:]}".strip() if turns else ""
 
 
 def _blocks(e: dict) -> list:
