@@ -163,6 +163,17 @@ Two layers, local tier only (for Turso Cloud use `turso db export`):
 - **Neuron's own**: on the first open of a graph each day, `db.snapshot()` writes `<graphs>/_backups/<name>.<YYYY-MM-DD>.db` (keeps `NEURON_BACKUP_KEEP`, default 5) plus `<name>.pre-consolidate.db` before every consolidation.
 - **Suite-level** (Gray Matter, below): one folder per day with all three stores.
 
+### Restore
+
+A backup is a plain, self-contained SQLite file (WAL folded in):
+
+1. `gray-matter stop` (no worker may hold the graph).
+2. Delete `graph_<ctx>.db-wal` and `graph_<ctx>.db-shm` if present, then copy the
+   backup over `graph_<ctx>.db`.
+3. `gray-matter start`; the next recall opens the restored graph.
+
+`tests/test_backups.py::test_a_daily_backup_restores_every_fact` proves the round trip.
+
 ---
 
 ## Gray Matter

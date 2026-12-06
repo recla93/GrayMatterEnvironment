@@ -128,8 +128,20 @@ def worker(code: str, graphs: str, msgs_file: str, out_file: str) -> None:
     msgs = json.loads(Path(msgs_file).read_text(encoding="utf-8"))
 
     async def go():
-        return {m: _trim_for_hook((await S.call_tool("pre_turn", {"topic": m[:300]}))[0].text) for m in msgs}
+        out, ms = {}, []
+        for m in msgs:
+            t0 = time.perf_counter()
+            out[m] = _trim_for_hook((await S.call_tool("pre_turn", {"topic": m[:300]}))[0].text)
+            ms.append((time.perf_counter() - t0) * 1000)
+        return {"recalls": out, "ms": ms}
     Path(out_file).write_text(json.dumps(asyncio.run(go()), ensure_ascii=False), encoding="utf-8")
+
+
+def latency(ms: list) -> dict:
+    """p50/p95/max of the per-message pre_turn times, in ms."""
+    q = sorted(ms) or [0.0]
+    at = lambda f: round(q[min(len(q) - 1, int(f * len(q)))])
+    return {"p50": at(0.50), "p95": at(0.95), "max": round(q[-1])}
 
 
 def compare(before: dict, after: dict) -> dict:
@@ -155,6 +167,7 @@ def selftest() -> None:
     r = compare(b, a)
     assert (r["changed"], r["lost_ids"], r["gained_ids"], r["emptied"], r["had_facts"], r["notes"]) == \
         (2, 1, 0, 1, 2, [0, 1]), r
+    assert latency([float(i) for i in range(1, 101)]) == {"p50": 51, "p95": 96, "max": 100}
     print("selftest ok")
 
 
@@ -183,7 +196,7 @@ def main(argv=None) -> int:
     if not a.data_after:
         subprocess.run(["git", "worktree", "add", "--detach", "-q", str(ref_tree), a.ref], cwd=REPO, check=True)
     try:
-        sides = {}
+        sides, lat = {}, {}
         # Both copies first, from one snapshot: copied one after the other, a fact
         # stored live while the first side ran (~6 min) was in the second copy
         # only, and 25 of 300 recalls "changed" with no code change (2026-11-27).
@@ -200,11 +213,12 @@ def main(argv=None) -> int:
             if p.returncode != 0:
                 print(f"{side}: worker failed\n{p.stderr[-1500:]}")
                 return 1
-            sides[side] = json.loads(out.read_text(encoding="utf-8"))
+            d = json.loads(out.read_text(encoding="utf-8"))
+            sides[side], lat[side] = d["recalls"], latency(d["ms"])
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(ref_tree)], cwd=REPO, capture_output=True)
     r = compare(sides["before"], sides["after"])
-    r.update(ref=a.data_after or a.ref, folder=str(tmp))
+    r.update(ref=a.data_after or a.ref, folder=str(tmp), latency_ms=lat)
     emptied = r["emptied"] > EMPTIED_MAX * max(r["had_facts"], 1)
     if a.json:
         print(json.dumps(r))
@@ -212,7 +226,8 @@ def main(argv=None) -> int:
         print(f"replay vs {r['ref']}: {r['changed']}/{r['messages']} recalls changed, "
               f"{r['chars_per_msg']:+} chars/msg, ids lost on {r['lost_ids']} gained on {r['gained_ids']}, "
               f"emptied {r['emptied']}/{r['had_facts']}, notes {r['notes'][0]}->{r['notes'][1]}, "
-              f"procedures {r['procedures'][0]}->{r['procedures'][1]}\nrecalls in {tmp}")
+              f"procedures {r['procedures'][0]}->{r['procedures'][1]}\n"
+              f"recall latency ms (warm, in process) before {lat['before']} after {lat['after']}\nrecalls in {tmp}")
         changed = [m for m in sides["before"] if sides["before"][m] != sides["after"].get(m)]
         for m in changed[:a.show]:
             print(f"\n=== {m[:160]}\n--- before\n{sides['before'][m]}\n--- after\n{sides['after'][m]}")

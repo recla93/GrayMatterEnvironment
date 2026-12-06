@@ -16,6 +16,9 @@
   the minimum, **16 GB** comfortable. On a weak laptop pick MiniLM at install:
   about **1.5 GB**. Measured 2026-11-28 on Windows 11 (Neuron worker 1.66 GB
   with mpnet, 0.64 GB with MiniLM; NeuRAG 0.70 GB; daemon and gateways 0.15 GB).
+- **Latency per message**, mpnet, CPU, ~1,400 facts: the recall itself **~260 ms**
+  median, **~460 ms** p95 (300 real messages, warm, `tools/replay.py`), plus
+  **~120 ms** to start the hook process. Measured 2026-12-06 on Windows 11.
 - No compiler needed: `pyturso` installs from prebuilt wheels vendored in
   `neuron/vendor/` (`--find-links`), so nothing builds from source.
 
