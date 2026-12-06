@@ -118,7 +118,7 @@ labelled with its context.
 |---|---|---|
 | `text` | yes | One sentence with its why, ideally under 400 characters |
 | `kind` | no (default `fact`) | `progress`, `decision`, `fix`, `fact`, `idea`, `user` (who the user is, what they want), `habit` (how they work), `procedure` (steps of a task, in order, proven by an outcome; recalled by task, never in the profile), `pending` (something left to do: kept in the `pending` graph with its project, shown first at the project's session start, closed by a later fact that `supersedes` it) |
-| `concepts` | no (default: the turn's) | 1-5 concept **nouns** that index the fact — never verbs or filler |
+| `concepts` | no (default: the turn's) | 1-5 concept **nouns** that index the fact — never verbs or filler; add the user's own word for the subject when it differs, in their language |
 | `supersedes` | no | Id of the older fact this one replaces |
 | `evidence` | for `procedure` | The outcome that proved the steps (gate passed, smoke passed, user correction, commit). Kept in the fact's text; without it a procedure is stored as `fact` |
 
