@@ -55,24 +55,24 @@ def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def check_packages() -> float:
-    """Returns the newest install time of a checked package (0 if none)."""
-    sp, newest = site_packages(), 0.0
+def check_packages() -> dict:
+    """Returns each checked package's newest install time."""
+    sp, when = site_packages(), {}
     if not sp:
         report("packages", None, "live venv", f"no site-packages under {VENV}")
-        return newest
+        return when
     for name, src in SOURCES.items():
         inst = sp / name
         if not inst.is_dir() or not src.is_dir():
             report("packages", None, name, "not installed or no source in this checkout")
             continue
         files = [p for p in inst.rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
-        newest = max([newest, *(p.stat().st_mtime for p in files)])
+        when[name] = max(p.stat().st_mtime for p in files) if files else 0.0
         differ = [str(p.relative_to(inst)) for p in files
                   if (src / p.relative_to(inst)).is_file() and sha(p) != sha(src / p.relative_to(inst))]
         report("packages", not differ, f"{name}: {len(files)} installed files equal the repo",
                ", ".join(differ[:5]) + (f" (+{len(differ) - 5})" if len(differ) > 5 else ""))
-    return newest
+    return when
 
 
 def check_workers(installed: float) -> None:
@@ -201,10 +201,10 @@ def main() -> int:
         return 0
     backup = Path(a.backup) if a.backup else max(BACKUPS.glob("graphs-*"), key=lambda p: p.stat().st_mtime, default=None)
     installed = check_packages()
-    check_workers(installed)
+    check_workers(installed.get("neuron", 0.0))   # a Neuron worker against Neuron's install, not neurag's
     check_graphs(backup)
     check_msgvecs()
-    check_logs(installed)
+    check_logs(max(installed.values(), default=0.0))
     check_cohesion()
     if a.json:
         print(json.dumps({"backup": str(backup or ""), "results": results}, indent=1))
