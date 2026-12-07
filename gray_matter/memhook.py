@@ -274,7 +274,7 @@ SUBSTANTIVE_CHARS = 600   # an answer longer than this is a turn of substance
 # The close asks for one line, not silence: the Claude desktop app treats an empty
 # reply as an error and asks again, a wasted turn (seen 04/12).
 REMIND = ("[memory] No fact saved this turn. Worth keeping (progress, decision, fix, idea, "
-          "the user's habits)? store_turn(facts=[{kind, text, concepts}], English), then stop. "
+          "the user's habits)? store_turn(facts=[{kind, text, concepts, situation}], English), then stop. "
           "Not what git or the files already record. Nothing? Say so in one line.")
 
 
