@@ -341,7 +341,9 @@ def test_the_stop_hook_reports_the_recalled_facts_the_turn_used(tmp_path, monkey
           _assistant({"type": "text", "text": "claude_pzs8 is the MSIX id; tools/gate.py push_release"}),
           _assistant(restate))
     assert sent == [{"action": "call", "server": "neuron", "tool": "confirm", "session": "",
-                     "args": {"facts": ["aaaaaaaa"], "shown": ["aaaaaaaa", "bbbbbbbb"]}}]
+                     "args": {"facts": ["aaaaaaaa"], "shown": ["aaaaaaaa", "bbbbbbbb"],
+                              "reply": '{"file_path": "deploy_hooks.py"}' + chr(10)
+                                       + "claude_pzs8 is the MSIX id; tools/gate.py push_release"}}]
     sent.clear()
     _stop(tmp_path, USER, recall, _assistant({"type": "text", "text": "deploy_hooks.py claude_pzs8"}),
           stop_hook_active=True)
@@ -362,7 +364,8 @@ def test_a_fact_shown_as_a_gist_is_judged_on_its_full_text(tmp_path, monkeypatch
     _stop(tmp_path, USER, gist, _assistant({"type": "text", "text": "deploy_hooks.py sits under claude_pzs8"}))
     assert [m["tool"] for m in sent] == ["pre_turn", "confirm"]
     assert sent[0]["args"] == {"topic": "#aaaaaaaa"}
-    assert sent[1]["args"] == {"facts": ["aaaaaaaa"], "shown": ["aaaaaaaa"]}
+    assert sent[1]["args"] == {"facts": ["aaaaaaaa"], "shown": ["aaaaaaaa"],
+                               "reply": "deploy_hooks.py sits under claude_pzs8"}
 
 
 def test_the_chosen_context_is_the_latest_switch_in_the_transcript(tmp_path):

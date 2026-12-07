@@ -459,6 +459,23 @@ def used_facts(entries: list, full=None) -> tuple:
         fid for fid, text in shown.items() if silently_used(distinctive(text), low, known))
 
 
+def reply_text(entries: list, limit: int = 8000) -> str:
+    """What the last turn said: its text and its tool inputs (memory tools left
+    out), as the use check reads it. Neuron's confirm matches it against the
+    shown facts by meaning, which the word match misses across languages."""
+    said = []
+    for e in entries:
+        if _is_user_turn(e):
+            said = []
+        elif e.get("type") == "assistant":
+            for b in _blocks(e):
+                if b.get("type") == "text":
+                    said.append(str(b.get("text") or ""))
+                elif b.get("type") == "tool_use" and not _is_memory_tool(str(b.get("name", ""))):
+                    said.append(json.dumps(b.get("input"), ensure_ascii=False)[:400])
+    return "\n".join(said)[:limit]
+
+
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
                "NotebookEdit": "notebook_path"}
 
@@ -500,7 +517,7 @@ def save(payload: dict) -> str:
     if shown:     # best-effort like the recall: no daemon, no signal
         _ipc({"action": "call", "server": "neuron", "tool": "confirm",
               "session": str(payload.get("session_id") or ""),   # the daemon logs the turn's arm
-              "args": {"facts": used, "shown": shown, **_scope(payload)}})
+              "args": {"facts": used, "shown": shown, "reply": reply_text(entries), **_scope(payload)}})
     prompt, wrote, work, chars = last_turn(entries)
     if not prompt:
         # No Claude Code transcript (Kimi, Codex): the daemon saw every store_turn.
