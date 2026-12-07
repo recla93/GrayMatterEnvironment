@@ -1,0 +1,45 @@
+"""tools/integrity.py fails where it must: a fact lost since the snapshot, a torn
+message-store record. The live suite is never touched: GRAPHS points at tmp."""
+import importlib.util
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+
+SPEC = importlib.util.spec_from_file_location("integrity", Path(__file__).resolve().parents[2] / "tools" / "integrity.py")
+
+
+def _load():
+    m = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(m)
+    return m
+
+
+def _graph(folder: Path, ids):
+    folder.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(folder / "graph_x.db")
+    c.execute("create table facts (context text, id text, text text, status text)")
+    c.executemany("insert into facts values ('x', ?, 'some text', 'active')", [(i,) for i in ids])
+    c.commit()
+    c.close()
+
+
+def test_a_lost_fact_and_a_torn_record_fail_the_check(tmp_path):
+    m = _load()
+    live, bak = tmp_path / "live", tmp_path / "bak"
+    _graph(bak, ["a", "b"])
+    _graph(live, ["a", "c"])
+    m.GRAPHS = live
+    m.check_graphs(bak)
+    (r,) = m.results
+    assert r["status"] == "FAIL" and "LOST 1: ['b']" in r["detail"], r
+
+    m.results.clear()
+    _graph(bak2 := tmp_path / "bak2", ["a"])
+    m.check_graphs(bak2)
+    assert m.results[0]["status"] == "PASS", "a new fact is not a loss"
+
+    m.results.clear()
+    (live / "msgvecs_2.f16").write_bytes(np.array([[0.6, 0.8]] * 3, dtype=np.float16).tobytes() + b"\x01")
+    m.check_msgvecs()
+    assert m.results[0]["status"] == "FAIL" and "torn" in m.results[0]["detail"]

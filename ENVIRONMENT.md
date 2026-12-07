@@ -94,6 +94,25 @@ The process runs detached: the install succeeded only when the log ends with
 restart them afterwards. Never run tests with `GM_HOME`, `NS_GRAPHS_DIR` or
 `NEURAG_HOME` pointing at the live suite.
 
+### Integrity around every live update (mandatory)
+
+Before installing, copy the graphs; after, check against the copy. Run both with
+the suite's python from outside the repo (`-I`), so the installed code is what runs:
+
+```powershell
+& "$env:USERPROFILE\GrayMatterEnvironment\graymatter\.venv\Scripts\python.exe" -I tools\integrity.py snapshot
+# ... install, stop the workers ...
+& "$env:USERPROFILE\GrayMatterEnvironment\graymatter\.venv\Scripts\python.exe" -I tools\integrity.py check
+```
+
+`check` is read-only on the live suite. It fails on: an installed file that
+differs from the repo, a Neuron worker older than the install (old code in
+memory), a graph whose quick_check fails or that LOST a fact since the
+snapshot, a torn message-store record, a traceback or "skipped" warning in
+`daemon.log`, a deployed hook copy that differs from the repo. A failure after
+an install: restore the snapshot folder into `neuron\graphs` with the workers
+stopped. A code review of the change stays a separate step.
+
 ## 5. Who depends on what you change
 
 Before renaming, removing or hiding a tool, an option, an env var or a shipped

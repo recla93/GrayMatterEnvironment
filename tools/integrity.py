@@ -1,0 +1,221 @@
+"""Integrity of the live suite around an update: a snapshot before, a check after.
+
+    python tools/integrity.py snapshot          # before installing: copy the graphs into backups/
+    python tools/integrity.py check             # after: against the newest snapshot
+    python tools/integrity.py check --backup DIR --json
+
+`check` is read-only on the live suite (2026-12-07: the checks two review agents ran
+by hand after the deja-vu update, as one script). Graph files are copied to a temp
+folder and opened there, so not even a WAL index is written. Exit 0 = no FAIL.
+
+  packages  the installed gray_matter / neuron / neurag files equal the repo's
+  workers   every Neuron worker started after the last install (else it runs old code)
+  graphs    per graph: quick_check, no fact LOST since the snapshot, no NULL id/text/status
+  msgvecs   the message store holds whole records of finite, unit-length vectors
+  logs      no traceback or "skipped" warning in daemon.log since the install
+  cohesion  tools/smoke.py --only cohesion: deployed hook copies equal the repo
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SUITE = Path(os.environ.get("GM_SUITE") or Path.home() / "GrayMatterEnvironment")
+VENV = SUITE / "graymatter" / ".venv"
+PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+GRAPHS = Path(os.environ.get("NS_GRAPHS_DIR") or SUITE / "neuron" / "graphs")
+BACKUPS = SUITE / "backups"
+LOG = SUITE / "graymatter" / "logs" / "daemon.log"
+SOURCES = {"gray_matter": REPO / "gray_matter", "neuron": REPO / "neuron" / "src" / "neuron",
+           "neurag": REPO / "neurag"}
+results: list = []
+
+
+def report(group: str, ok, what: str, detail: str = "") -> None:
+    results.append({"group": group, "status": "PASS" if ok is True else "SKIP" if ok is None else "FAIL",
+                    "what": what, "detail": detail})
+
+
+def site_packages() -> Path | None:
+    hits = list(VENV.glob("Lib/site-packages")) + list(VENV.glob("lib/python*/site-packages"))
+    return hits[0] if hits else None
+
+
+def sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def check_packages() -> float:
+    """Returns the newest install time of a checked package (0 if none)."""
+    sp, newest = site_packages(), 0.0
+    if not sp:
+        report("packages", None, "live venv", f"no site-packages under {VENV}")
+        return newest
+    for name, src in SOURCES.items():
+        inst = sp / name
+        if not inst.is_dir() or not src.is_dir():
+            report("packages", None, name, "not installed or no source in this checkout")
+            continue
+        files = [p for p in inst.rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+        newest = max([newest, *(p.stat().st_mtime for p in files)])
+        differ = [str(p.relative_to(inst)) for p in files
+                  if (src / p.relative_to(inst)).is_file() and sha(p) != sha(src / p.relative_to(inst))]
+        report("packages", not differ, f"{name}: {len(files)} installed files equal the repo",
+               ", ".join(differ[:5]) + (f" (+{len(differ) - 5})" if len(differ) > 5 else ""))
+    return newest
+
+
+def check_workers(installed: float) -> None:
+    if os.name != "nt" or not installed:
+        report("workers", None, "worker start time", "Windows only, after a package check")
+        return
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | ? { $_.CommandLine -match "
+          "'_worker neuron.server' } | % { '{0} {1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() }")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.split()
+    procs = list(zip(out[::2], map(float, out[1::2])))
+    if not procs:
+        report("workers", None, "no Neuron worker running", "they start on the next call")
+        return
+    old = [pid for pid, t in procs if t < installed]
+    report("workers", not old, f"{len(procs)} worker(s) started after the install",
+           f"older than the install, still on old code: {old}" if old else "")
+
+
+def _open_copy(db: Path, tmp: Path) -> sqlite3.Connection:
+    dst = tmp / db.parent.name / db.name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    for ext in ("", "-wal"):          # the WAL holds the newest commits; -shm is rebuilt
+        if Path(str(db) + ext).exists():
+            shutil.copy2(str(db) + ext, str(dst) + ext)
+    return sqlite3.connect(dst)
+
+
+def _facts(conn) -> dict:
+    try:
+        return {(c, i): s for c, i, s in conn.execute("select context, id, status from facts")}
+    except sqlite3.Error:
+        return {}
+
+
+def check_graphs(backup: Path | None) -> None:
+    dbs = sorted(GRAPHS.glob("graph_*.db"))
+    if not dbs:
+        report("graphs", None, "graphs", f"none in {GRAPHS}")
+        return
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        for db in dbs:
+            try:
+                conn = _open_copy(db, tmp)
+                qc = conn.execute("pragma quick_check").fetchone()[0]
+                live = _facts(conn)
+                nulls = conn.execute("select count(*) from facts where id is null or text is null or status is null "
+                                     "or trim(text) = ''").fetchone()[0] if live else 0
+                conn.close()          # Windows: an open file cannot be removed with the temp folder
+            except sqlite3.Error as e:
+                report("graphs", False, db.name, f"cannot open a copy: {e}")
+                continue
+            detail = f"{len(live)} facts"
+            lost: list = []
+            if backup and (backup / db.name).exists():
+                bconn = _open_copy(backup / db.name, tmp / "bak")
+                old = _facts(bconn)
+                bconn.close()
+                lost = sorted(i for k, i in old if (k, i) not in live)
+                moved = sum(1 for k in old if k in live and old[k] != live[k])
+                detail += f", +{len(live.keys() - old.keys())} since the snapshot, {moved} changed status"
+            ok = qc == "ok" and not lost and not nulls
+            report("graphs", ok, db.name, detail + (f"; quick_check: {qc}" if qc != "ok" else "")
+                   + (f"; LOST {len(lost)}: {lost[:5]}" if lost else "") + (f"; {nulls} broken rows" if nulls else ""))
+
+
+def check_msgvecs() -> None:
+    files = sorted(GRAPHS.glob("msgvecs_*.f16"))
+    if not files:
+        report("msgvecs", None, "message store", "none yet")
+        return
+    try:
+        import numpy as np
+    except ImportError:
+        report("msgvecs", None, "message store", "numpy missing: run with the suite's python")
+        return
+    for f in files:
+        dim = int(f.stem.split("_")[1])
+        raw = f.read_bytes()
+        whole = len(raw) % (2 * dim) == 0
+        v = np.frombuffer(raw[:len(raw) - len(raw) % (2 * dim)], dtype=np.float16).reshape(-1, dim).astype(np.float32)
+        norms = np.linalg.norm(v, axis=1) if len(v) else np.ones(0)
+        bad = int((~np.isfinite(v).all(axis=1)).sum() + (np.abs(norms - 1) > 0.01).sum())
+        report("msgvecs", whole and not bad, f"{f.name}: {len(v)} vectors",
+               ("a torn tail record; " if not whole else "") + (f"{bad} not finite or not unit length" if bad else ""))
+
+
+def check_logs(since: float) -> None:
+    if not LOG.exists():
+        report("logs", None, "daemon.log", "missing")
+        return
+    if LOG.stat().st_mtime < since:
+        report("logs", True, "daemon.log untouched since the install")
+        return
+    # ponytail: the whole tail since the last spawn marker, not a timestamp parse
+    text = LOG.read_text(encoding="utf-8", errors="replace").split("--- spawn")[-1]
+    hits = [ln.strip() for ln in text.splitlines()
+            if "Traceback" in ln or " skipped:" in ln or "ERROR" in ln]
+    report("logs", not hits, "no traceback or skipped warning since the daemon's last spawn", " | ".join(hits[:3]))
+
+
+def check_cohesion() -> None:
+    if not PY.exists():
+        report("cohesion", None, "smoke cohesion", f"no {PY}")
+        return
+    r = subprocess.run([str(PY), "-I", str(REPO / "tools" / "smoke.py"), "--only", "cohesion"],
+                       capture_output=True, text=True, cwd=tempfile.gettempdir())
+    report("cohesion", r.returncode == 0, "tools/smoke.py --only cohesion",
+           " | ".join(ln for ln in r.stdout.splitlines() if ln.startswith("FAIL"))[:300])
+
+
+def snapshot() -> Path:
+    dst = BACKUPS / f"graphs-{time.strftime('%Y-%m-%d-%H%M%S')}"
+    shutil.copytree(GRAPHS, dst, ignore=shutil.ignore_patterns("*.shm"))
+    return dst
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("cmd", choices=("snapshot", "check"))
+    ap.add_argument("--backup", help="snapshot to compare with (default: the newest in backups/)")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    if a.cmd == "snapshot":
+        print(f"graphs copied to {snapshot()}")
+        return 0
+    backup = Path(a.backup) if a.backup else max(BACKUPS.glob("graphs-*"), key=lambda p: p.stat().st_mtime, default=None)
+    installed = check_packages()
+    check_workers(installed)
+    check_graphs(backup)
+    check_msgvecs()
+    check_logs(installed)
+    check_cohesion()
+    if a.json:
+        print(json.dumps({"backup": str(backup or ""), "results": results}, indent=1))
+    else:
+        print(f"snapshot: {backup or 'none (no LOST check)'}")
+        for r in results:
+            print(f"{r['status']:4}  {r['group']:9} {r['what']}" + (f"  [{r['detail']}]" if r["detail"] else ""))
+        fails = sum(r["status"] == "FAIL" for r in results)
+        print(f"{len(results) - fails}/{len(results)} ok" + (f", {fails} FAIL" if fails else ""))
+    return 1 if any(r["status"] == "FAIL" for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
