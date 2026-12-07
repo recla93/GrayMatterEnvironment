@@ -20,6 +20,11 @@
 | `NEURON_INBOX_CONTEXT` | `"inbox"` | `server.py` | Where a session of no project writes; it reads every graph |
 | `NEURON_USER_CONTEXT` | `"user"` | `server.py` | Graph of the habits and facts about the user, read from every context |
 | `NEURON_CROSS_FACT_SIM` | `0.60` | `server.py` | A project's recall adds the closest fact of another project when its cosine alone reaches this; `0` turns it off |
+| `NEURON_DEJAVU_MIN` | `0.60` | `server.py` | "Already seen": the cosine of the message to a fact's situation that shows the fact, while the message store holds fewer than 100 messages; `0` turns the channel off |
+| `NEURON_DEJAVU_TAU` | `-0.056` | `server.py` | With 100 or more stored messages, the situation fires if cosine − crowding (its 20 nearest past messages) − 0.25 × crowding (its 20 nearest situations) reaches this |
+| `NEURON_DEJAVU_MSG_STORE` | `1` | `server.py` | Keep the user's past messages as vectors only (never text) in `msgvecs_<dim>.f16`, for the crowding gate; `0` turns the store off |
+| `NEURON_SITUATION_MAX_CHARS` | `200` | `models.py` | Cut for a fact's situation |
+| `NEURON_USE_REPLY_SIM` | `0.60` | `server.py` | A shown fact counts as used in the reply (`used_reply`) when a reply line or sentence reaches this cosine to it; `0` keeps the word match only |
 | `NEURON_OUTDATED_AFTER` | `3` | `server.py` | A `progress` fact with this many newer progress facts on one of its concepts is labelled outdated and goes after the current facts; `0` turns it off |
 | `NEURON_TANGENTIAL_EXPIRY_TURNS` | `5` | `models.py:45` | Inactive turns before tangential links are pruned |
 | `NEURON_SALIENCE_DECAY_THRESHOLD` | `5` | `models.py:47` | Inactive turns before salience starts decaying |

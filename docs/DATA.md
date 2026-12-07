@@ -135,8 +135,20 @@ Low-salience orphans are archived here (recoverable via `export`).
 | `supersedes` | TEXT | | Id of the fact it replaces |
 | `status` | TEXT | NOT NULL, DEFAULT `'active'` | `superseded` once a newer fact replaces it |
 | `owner`, `space` | TEXT | DEFAULT `''` | Who wrote it, for shared stores |
-| `confirmed` | INTEGER | NOT NULL, DEFAULT 0 | How many times it was confirmed useful |
+| `confirmed` | INTEGER | NOT NULL, DEFAULT 0 | How many times it was confirmed useful (also inherited by a new version, and counted when a later fact cites its `#id`) |
+| `gist` | TEXT | NOT NULL, DEFAULT `''` | Short form shown by the recall |
+| `shown` | INTEGER | NOT NULL, DEFAULT 0 | How many times the recall showed it |
+| `situation` | TEXT | NOT NULL, DEFAULT `''` | The user's question or problem it answers; a message like it brings it back as "already seen" |
+| `used_reply` | INTEGER | NOT NULL, DEFAULT 0 | Uses seen in the reply itself (word match or meaning), apart from `confirmed` |
 | **PRIMARY KEY** | | `(context, id)` | |
+
+Columns added after a store was created are added on its next save: until then a
+graph reads them as empty.
+
+**File: `msgvecs_<dim>.f16`** (graphs folder) — the user's past messages as float16
+vectors only, never their text, newest 5000; the "already seen" gate measures how
+generic a situation is against them. Personal data: it stays on the machine, and
+deleting it only resets the gate. `NEURON_DEJAVU_MSG_STORE=0` stops it.
 
 Facts are **append-only**: nothing evicts them, merging or archiving a concept
 does not delete them, and a newer fact marks the older one `superseded`.
