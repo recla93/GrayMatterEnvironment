@@ -14,6 +14,8 @@ folder and opened there, so not even a WAL index is written. Exit 0 = no FAIL.
   msgvecs   the message store holds whole records of finite, unit-length vectors
   logs      no traceback or "skipped" warning in daemon.log since the install
   cohesion  tools/smoke.py --only cohesion: deployed hook copies equal the repo
+  schemas   a fresh gateway serves the installed Neuron's tool schemas (a daemon
+            that outlived the install served old ones: 2026-12-07)
 """
 from __future__ import annotations
 
@@ -184,6 +186,51 @@ def check_cohesion() -> None:
            " | ".join(ln for ln in r.stdout.splitlines() if ln.startswith("FAIL"))[:300])
 
 
+_INSTALLED_SCHEMAS = """
+import asyncio, json, os
+os.environ.setdefault("NEURON_NO_DOTENV", "1")
+from neuron import server as S
+print(json.dumps({t.name: t.inputSchema for t in asyncio.run(S.list_tools())}))
+"""
+
+
+def _served_schemas() -> dict:
+    """tools/list from a fresh stdio gateway, as a client sees it at session start."""
+    p = subprocess.Popen([str(PY), "-I", "-m", "gray_matter.server"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                         cwd=tempfile.gettempdir())
+    try:
+        def ask(msg):
+            p.stdin.write(json.dumps(msg) + "\n")
+            p.stdin.flush()
+        ask({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "integrity", "version": "0"}}})
+        p.stdout.readline()
+        ask({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        return {t["name"]: t.get("inputSchema") for t in json.loads(p.stdout.readline())["result"]["tools"]}
+    finally:
+        p.kill()
+
+
+def check_schemas() -> None:
+    if not PY.exists():
+        report("schemas", None, "served schemas", f"no {PY}")
+        return
+    try:
+        r = subprocess.run([str(PY), "-I", "-c", _INSTALLED_SCHEMAS], capture_output=True, text=True,
+                           cwd=tempfile.gettempdir(), timeout=120)
+        installed = json.loads(r.stdout.strip().splitlines()[-1])
+        served = _served_schemas()
+    except Exception as e:  # noqa: BLE001 — no daemon, a slow start: say so, do not guess
+        report("schemas", None, "served schemas", f"could not compare: {e}")
+        return
+    both = sorted(set(installed) & set(served))
+    stale = [n for n in both if installed[n] != served[n]]
+    report("schemas", bool(both) and not stale, f"{len(both)} Neuron tools served as installed",
+           f"stale: {stale[:5]} (restart the daemon)" if stale else "" if both else "no Neuron tool served")
+
+
 def snapshot() -> Path:
     dst = BACKUPS / f"graphs-{time.strftime('%Y-%m-%d-%H%M%S')}"
     shutil.copytree(GRAPHS, dst, ignore=shutil.ignore_patterns("*.shm"))
@@ -206,6 +253,7 @@ def main() -> int:
     check_msgvecs()
     check_logs(max(installed.values(), default=0.0))
     check_cohesion()
+    check_schemas()
     if a.json:
         print(json.dumps({"backup": str(backup or ""), "results": results}, indent=1))
     else:

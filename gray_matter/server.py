@@ -764,6 +764,13 @@ def _worker_for(server_name: str):
         # within 10 s, mid-call: "worker gave no response" on each pre_turn
         # that loads the model (seen live 2026-11-27, status read dead pid=0).
         _registry.heartbeat(server_name)
+        # A new worker may run new code (a reinstall that stopped the workers but
+        # not the daemon): its tool schemas are read again, not served from the
+        # old worker's. Seen 2026-12-07: store_turn lost its new `situation` field
+        # for every session until the daemon restarted.
+        _schemas_cache.pop(server_name, None)
+        if (entry := _registry.get_server(server_name)) is not None:
+            entry.tool_schemas = {}
     return p
 
 
@@ -979,8 +986,8 @@ async def _fetch_tool_schemas(server_name: str) -> dict:
     inputSchema}) so GM can re-publish accurate pass-through schemas. Best-effort:
     returns {} on any failure (caller falls back to an empty schema).
 
-    Cached per process: the list changes only with a reinstall, which restarts
-    the daemon. Without it a gateway's handshake queued behind the worker's
+    Cached per process, until the worker is respawned (_worker_for drops it: a
+    reinstall may stop the workers and not the daemon). Without it a gateway's handshake queued behind the worker's
     lock while the daemon pre-warmed the model (up to 44 s on a cold cache)."""
     if server_name in _schemas_cache:
         return _schemas_cache[server_name]
