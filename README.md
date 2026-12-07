@@ -6,7 +6,7 @@
 <a href="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/ci.yml/badge.svg"></a>
 <a href="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/standalone.yml"><img alt="Standalone" src="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/standalone.yml/badge.svg"></a>
 <img alt="python" src="https://img.shields.io/badge/python-3.10+-green?style=flat-square">
-<img alt="license" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue?style=flat-square">
+<img alt="license" src="https://img.shields.io/badge/license-PolyForm%20NC%20or%20Internal%20Use-blue?style=flat-square">
 </div>
 
 Three cooperating MCP projects, one memory ecosystem for AI agents.
@@ -349,8 +349,10 @@ the local way to run what `standalone.yml` runs, without building a clean venv.
 
 ## License
 
-PolyForm Noncommercial License 1.0.0 — free for personal, educational, and
-internal business use. Commercial use requires a separate license.
+PolyForm Noncommercial License 1.0.0 **or** PolyForm Internal Use License 1.0.0, at
+your choice. Noncommercial covers personal, educational and noncommercial use;
+Internal Use covers your company's internal business operations. Neither covers
+redistribution or products built on the suite: those need a separate license.
 
 See individual project `LICENSE` files for details.
 

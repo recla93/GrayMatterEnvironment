@@ -88,9 +88,9 @@ python -m neurag.server
 
 | Project | Role | Version | License |
 |---|---|---|---|
-| Gray Matter | Gateway/orchestrator | 1.1.2 | PolyForm Noncommercial 1.0.0 |
-| Neuron | Semantic memory | 6.1.2 | PolyForm Noncommercial 1.0.0 |
-| NeuRAG | Knowledge base | 1.2.2 | PolyForm Noncommercial 1.0.0 |
+| Gray Matter | Gateway/orchestrator | 1.1.2 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
+| Neuron | Semantic memory | 6.1.2 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
+| NeuRAG | Knowledge base | 1.2.2 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
 
 ## Documentation map
 
