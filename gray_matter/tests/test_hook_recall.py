@@ -413,6 +413,8 @@ def test_the_use_experiment_logs_each_turn_with_its_own_arm(srv, tmp_path, monke
     lines = [json.loads(x) for x in (tmp_path / "use_experiment.jsonl").read_text("utf-8").splitlines()]
     assert [x["arm"] for x in lines] == sent and len(lines) == 40
     assert 0 < sum(sent) < 40, "both arms drawn within one session"
+    # V8 shadow mode: each line carries the message its facts were shown for.
+    assert [x["msg"] for x in lines] == [f"messaggio numero {i} sul recall" for i in range(40)]
     out = ledger.experiment(tmp_path / "use_experiment.jsonl")
     assert out["bonus"]["rate"] == 0.5 and out["control"]["rate"] == 0.0 and out["z"] > 1.96
 

@@ -1,6 +1,14 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The per-turn log keeps the message its facts were shown for.** Each line
+  of `logs/use_experiment.jsonl` now carries the user's message (1200
+  characters) and the end of the previous exchange, beside the facts shown
+  and used. It stays on this machine. It feeds the V8 shadow judge
+  (`python -m gray_matter.bench.negshadow`, a dev tool): a local Ollama model
+  grades each (message, fact) pair, and the report says what the rule "skip
+  a fact never useful, after one useless showing" would have cut. Nothing in
+  the recall changes yet.
 - **The recall sees what a short reply refers to.** The memory hook reads the
   previous exchange from Claude Code's transcript and sends it to Neuron as
   `around`, which then checks whether a fact's concepts were named there as

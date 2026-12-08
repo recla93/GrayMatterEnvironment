@@ -1252,14 +1252,20 @@ HOOK_DEADLINE = 3.5
 # sessions against 7 after a week): the arm drawn for a session's latest recall,
 # read back when its Stop hook reports which facts the turn used.
 _TURN_ARM: dict = {}
+# V8 shadow mode (2026-12-08): the turn's message and previous exchange, logged
+# beside its shown facts so a LOCAL judge can grade each (message, fact) pair at
+# night. The log stays on this machine, like the graphs.
+_TURN_MSG: dict = {}
 
 
 def _log_use(session: str, args: dict) -> None:
     """One line per turn into logs/use_experiment.jsonl: the arm of the turn's
     recall, the facts it showed and those the turn used (memhook.used_facts,
-    the distinctive-word measure). Its own log, not the transcripts: those of
-    08-20/11 were lost. Best-effort: a write error never fails the confirm."""
+    the distinctive-word measure), and the message they were shown for. Its own
+    log, not the transcripts: those of 08-20/11 were lost. Best-effort: a write
+    error never fails the confirm."""
     a = _TURN_ARM.pop(session, None)
+    msg, around = _TURN_MSG.pop(session, ("", ""))
     if a is None or not isinstance(args, dict):
         return
     try:
@@ -1269,7 +1275,8 @@ def _log_use(session: str, args: dict) -> None:
         with open(p, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"t": round(time.time()), "arm": a,
                                  "shown": list(args.get("shown") or []),
-                                 "used": list(args.get("facts") or [])}) + "\n")
+                                 "used": list(args.get("facts") or []),
+                                 "msg": msg, "around": around}, ensure_ascii=False) + "\n")
     except OSError:
         pass
 # The save check for hosts with no readable transcript (Kimi, Codex, OpenCode):
@@ -1609,6 +1616,7 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
         _HOOK_SEEN.clear()
         _HOOK_PROFILED.clear()
         _TURN_ARM.clear()
+        _TURN_MSG.clear()
         _CTX_CHECK.clear()
         _CTX_AUTO.clear()
     # The hook reads both from the transcript (memhook.session_memory); an older
@@ -1629,6 +1637,7 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # if the dry-run log shows recall missing concepts the message names.
     import random
     _TURN_ARM[session] = random.random() < 0.5   # ADR-021, drawn per turn; logged by _log_use
+    _TURN_MSG[session] = (" ".join(prompt.split())[:1200], (around or "")[-1400:])
     args = {"topic": q, "profile": first,      # ADR-015 D7.1: user/habit once per session
             "exclude": sorted(flashed),
             "arm": _TURN_ARM[session]}         # ADR-021: inert while NEURON_FACT_USE_BONUS is 0
@@ -2256,7 +2265,8 @@ def run_daemon() -> None:
             _reap_dead_workers(),
             # The daemon owns the workers, so warming them is its job: without
             # this the first hook recall paid the model load (~2.6 s, over the
-            # hook's 2.5 s timeout) and the session opener arrived empty.
+            # hook's timeout, then 2.5 s, now memhook.TIMEOUT) and the session
+            # opener arrived empty.
             _prewarm_workers(),
         )
     asyncio.run(_run())
