@@ -1,7 +1,7 @@
 # Gray Matter Environment
 
 <div align="center">
-<img src="gray_matter/assets/gray-matter-logo.png" alt="Gray Matter logo" width="420">
+<img src="neuron/assets/neuron-logo.png" alt="Neuron logo" width="360">
 <br>
 <a href="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/ci.yml/badge.svg"></a>
 <a href="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/standalone.yml"><img alt="Standalone" src="https://github.com/recla93/GrayMatterEnvironment/actions/workflows/standalone.yml/badge.svg"></a>
@@ -9,7 +9,8 @@
 <img alt="license" src="https://img.shields.io/badge/license-PolyForm%20NC%20or%20Internal%20Use-blue?style=flat-square">
 </div>
 
-Three cooperating MCP projects, one memory ecosystem for AI agents.
+The home of **Neuron**, persistent memory for anyone who works with AI, and of
+**Gray Matter**, the glue that connects it to your clients.
 
 **This is the umbrella repo — the whole suite in one tree.** The three projects
 also live on their own, and you can install any of them from there. What you
@@ -21,10 +22,12 @@ cannot do is develop them there: see [Where the code lives](#where-the-code-live
 
 ---
 
-## What is Gray Matter?
+## What is here?
 
-Gray Matter is a **Model Context Protocol (MCP)** ecosystem that gives AI agents
-**persistent memory** across conversations. It combines three complementary components:
+**Neuron** is the product: a **Model Context Protocol (MCP)** memory that gives AI
+agents **persistent memory** across conversations. **Gray Matter** is the glue: one access
+point that connects Neuron, and any module added later, to every client, with the memory
+hooks and the control center. Installing Neuron installs Gray Matter by default.
 
 | Component | Version | Role | Learns? |
 |---|---|---|---|
