@@ -993,12 +993,16 @@ $EmbedModels = @(
     @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - default, best recall (2x storage per vector); suite ~2.5 GB RAM (8 GB PC minimum)" },
     @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light, for a weak PC; suite ~1.5 GB RAM" }
 )
+# Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
+# +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
+$RamGB = try { [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { 0 }
+$EmbedDefault = if ($RamGB -gt 0 -and $RamGB -lt 12) { 1 } else { 0 }
 function Select-GmEmbedModel {
     if ($EmbedModel) {
         foreach ($m in $EmbedModels) { if ($m.name -eq $EmbedModel) { return $m } }
         return @{ name = $EmbedModel; dim = 0; size = "?"; note = "custom" }
     }
-    if (-not $Ask) { return $EmbedModels[0] }
+    if (-not $Ask) { return $EmbedModels[$EmbedDefault] }
     Write-Host "`n  Embedding model (downloaded once, defines the memory's vector space):"
     for ($i = 0; $i -lt $EmbedModels.Count; $i++) {
         $m = $EmbedModels[$i]
@@ -1006,10 +1010,11 @@ function Select-GmEmbedModel {
         Write-Host ("        {0}  ({1}-dim, {2})" -f $m.name, $m.dim, $m.size)
     }
     Write-Host ""
+    if ($EmbedDefault) { Write-Host "  This PC has $RamGB GB of RAM: the light model is the default." }
     Write-Host "  Changing this later requires re-embedding the whole store."
-    try { $a = Read-Host "  Choice [1]" } catch { $a = "" }
+    try { $a = Read-Host "  Choice [$($EmbedDefault + 1)]" } catch { $a = "" }
     if ($a -match '^[1-9][0-9]*$' -and [int]$a -le $EmbedModels.Count) { return $EmbedModels[[int]$a - 1] }
-    return $EmbedModels[0]
+    return $EmbedModels[$EmbedDefault]
 }
 function Save-GmEmbedModel([string]$Vpy, $Model) {
     # Never fatal: a wrong/absent model choice must not take the install down.
