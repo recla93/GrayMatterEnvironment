@@ -137,13 +137,19 @@ def main(argv=None) -> int:
         todo = [(r, f) for r in rows for f in r["shown"]
                 if f"{r['t']}|{f}" not in verdicts and f in text and f not in (r.get("used") or [])]
         todo = todo[:a.limit] if a.limit else todo
+        try:                                   # a night with Ollama off is a night skipped
+            urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=5).read()
+        except OSError as e:
+            print(f"{time.strftime('%Y-%m-%d %H:%M')} Ollama not reachable ({e}): {len(todo)} pairs left")
+            return 0
         t0 = time.time()
         for i, (r, f) in enumerate(todo, 1):
             verdicts[f"{r['t']}|{f}"] = ask(a.model, r, text[f])
             if i % 20 == 0 or i == len(todo):
                 out.write_text(json.dumps(verdicts), encoding="utf-8")
                 print(f"  {i}/{len(todo)}  {(time.time() - t0) / i:.1f}s/pair", flush=True)
-        print(f"{len(rows)} turns with a message, {len(todo)} pairs judged -> {out}")
+        print(f"{time.strftime('%Y-%m-%d %H:%M')} {len(rows)} turns with a message, "
+              f"{len(todo)} pairs judged -> {out}")
         return 0
     s = simulate(rows, verdicts, a.n)
     print(f"turns {len(rows)}  showings judged {s['judged']}  useful {s['useful']}")
