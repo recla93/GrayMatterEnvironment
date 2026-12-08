@@ -498,6 +498,7 @@ echo "Installing the gateway (register + hooks + manifest)..."
 # neuron/install.sh.
 GM_EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - default, best recall; suite ~2.5 GB RAM (8 GB PC minimum)"
 GM_EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light, for a weak PC; suite ~1.5 GB RAM"
+GM_EM_3="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - balanced: mpnet's recall with less noise at MiniLM's RAM; suite ~1.5 GB RAM"
 GM_MODEL=""; GM_DIM=""; GM_SIZE=""
 # Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
 # +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
@@ -510,7 +511,7 @@ GM_EM_DEF="$GM_EM_1"; [ "${RAM_GB:-0}" -gt 0 ] && [ "${RAM_GB:-0}" -lt 12 ] && G
 _gm_set() { GM_MODEL="${1%%|*}"; _r="${1#*|}"; GM_DIM="${_r%%|*}"; _r="${_r#*|}"; GM_SIZE="${_r%%|*}"; }
 gm_select_embed_model() {
     if [ -n "${GM_EMBED_MODEL:-}" ]; then
-        for e in "$GM_EM_1" "$GM_EM_2"; do
+        for e in "$GM_EM_1" "$GM_EM_2" "$GM_EM_3"; do
             [ "${e%%|*}" = "$GM_EMBED_MODEL" ] && { _gm_set "$e"; return; }
         done
         GM_MODEL="$GM_EMBED_MODEL"; GM_DIM=0; GM_SIZE="?"; return
@@ -519,7 +520,7 @@ gm_select_embed_model() {
     echo ""
     echo "  Embedding model (downloaded once, defines the memory's vector space):"
     i=1
-    for e in "$GM_EM_1" "$GM_EM_2"; do
+    for e in "$GM_EM_1" "$GM_EM_2" "$GM_EM_3"; do
         _rest="${e#*|}"; _d="${_rest%%|*}"; _rest="${_rest#*|}"; _sz="${_rest%%|*}"; _n="${_rest#*|}"
         echo "    [$i] $_n"
         echo "        ${e%%|*}  (${_d}-dim, ${_sz})"
@@ -533,6 +534,7 @@ gm_select_embed_model() {
     case "$mc" in
         1) _gm_set "$GM_EM_1" ;;
         2) _gm_set "$GM_EM_2" ;;
+        3) _gm_set "$GM_EM_3" ;;
         *) _gm_set "$GM_EM_DEF" ;;
     esac
 }
