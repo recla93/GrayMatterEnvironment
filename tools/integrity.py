@@ -14,7 +14,7 @@ folder and opened there, so not even a WAL index is written. Exit 0 = no FAIL.
   msgvecs   the message store holds whole records of finite, unit-length vectors
   logs      no traceback or "skipped" warning in daemon.log since the install
   cohesion  tools/smoke.py --only cohesion: deployed hook copies equal the repo
-  schemas   a fresh gateway serves the installed Neuron's tool schemas (a daemon
+  schemas   a fresh gateway serves the installed Neuron's tool descriptions and schemas (a daemon
             that outlived the install served old ones: 2026-12-07)
 """
 from __future__ import annotations
@@ -190,7 +190,7 @@ _INSTALLED_SCHEMAS = """
 import asyncio, json, os
 os.environ.setdefault("NEURON_NO_DOTENV", "1")
 from neuron import server as S
-print(json.dumps({t.name: t.inputSchema for t in asyncio.run(S.list_tools())}))
+print(json.dumps({t.name: [t.description, t.inputSchema] for t in asyncio.run(S.list_tools())}))
 """
 
 
@@ -208,7 +208,9 @@ def _served_schemas() -> dict:
         p.stdout.readline()
         ask({"jsonrpc": "2.0", "method": "notifications/initialized"})
         ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        return {t["name"]: t.get("inputSchema") for t in json.loads(p.stdout.readline())["result"]["tools"]}
+        # 2026-12-08: the description too: the `situation` change of 766db7a touched both
+        return {t["name"]: [t.get("description"), t.get("inputSchema")]
+                for t in json.loads(p.stdout.readline())["result"]["tools"]}
     finally:
         p.kill()
 
