@@ -10,7 +10,7 @@
 </div>
 
 The home of **Neuron**, persistent memory for anyone who works with AI, and of
-**Gray Matter**, the glue that connects it to your clients.
+**Gray Matter**, the orchestrator that serves it to your clients from one access point.
 
 **This is the umbrella repo — the whole suite in one tree.** The three projects
 also live on their own, and you can install any of them from there. What you
@@ -25,7 +25,7 @@ cannot do is develop them there: see [Where the code lives](#where-the-code-live
 ## What is here?
 
 **Neuron** is the product: a **Model Context Protocol (MCP)** memory that gives AI
-agents **persistent memory** across conversations. **Gray Matter** is the glue: one access
+agents **persistent memory** across conversations. **Gray Matter** is the orchestrator: one access
 point that connects Neuron, and any module added later, to every client, with the memory
 hooks and the control center. Installing Neuron installs Gray Matter by default.
 
