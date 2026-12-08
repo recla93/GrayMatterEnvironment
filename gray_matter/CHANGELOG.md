@@ -1,6 +1,10 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The answer at the end of a long turn is read.** The Stop hook sent Neuron the
+  first 8000 characters of the turn, and the answer to the user is at its end. It
+  now sends the head and the tail, 8000 each: on 96 real turns over 8000
+  characters the uses seen went from 33 to 53 of the 57 the whole turn shows.
 - **The per-turn log keeps the message its facts were shown for.** Each line
   of `logs/use_experiment.jsonl` now carries the user's message (1200
   characters) and the end of the previous exchange, beside the facts shown

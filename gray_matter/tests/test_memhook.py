@@ -446,3 +446,14 @@ def test_previous_exchange_is_the_last_finished_turn():
     assert mh.previous_exchange(entries, "sì, vai") == "secondo\n\ndue"
     assert mh.previous_exchange(entries[:-1], "sì, vai") == "secondo\n\ndue"
     assert mh.previous_exchange([], "x") == ""
+
+
+def test_a_long_reply_keeps_its_head_and_its_tail():
+    """09/12: the first 8000 chars of a long turn missed the answer at its end."""
+    entries = [{"type": "user", "message": {"role": "user", "content": "fai il punto"}},
+               {"type": "assistant", "message": {"content": [{"type": "text", "text": "HEAD " + "x" * 30000}]}},
+               {"type": "assistant", "message": {"content": [{"type": "text", "text": "y" * 30000 + " FINAL ANSWER"}]}}]
+    out = mh.reply_text(entries)
+    assert out.startswith("HEAD") and out.endswith("FINAL ANSWER") and len(out) <= 16000 + 3
+    short = mh.reply_text(entries[:1] + [{"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}]}}])
+    assert short == "ok"

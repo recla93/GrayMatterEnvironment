@@ -459,10 +459,14 @@ def used_facts(entries: list, full=None) -> tuple:
         fid for fid, text in shown.items() if silently_used(distinctive(text), low, known))
 
 
-def reply_text(entries: list, limit: int = 8000) -> str:
+def reply_text(entries: list, limit: int = 16000) -> str:
     """What the last turn said: its text and its tool inputs (memory tools left
     out), as the use check reads it. Neuron's confirm matches it against the
-    shown facts by meaning, which the word match misses across languages."""
+    shown facts by meaning, which the word match misses across languages.
+    A longer turn keeps its head and its tail, half the limit each: the answer
+    to the user is at the end. Measured 09/12 on 96 real turns over 8000
+    chars: the first 8000 saw 33 of the 57 uses the whole turn shows, head and
+    tail 8000 each 53."""
     said = []
     for e in entries:
         if _is_user_turn(e):
@@ -473,7 +477,8 @@ def reply_text(entries: list, limit: int = 8000) -> str:
                     said.append(str(b.get("text") or ""))
                 elif b.get("type") == "tool_use" and not _is_memory_tool(str(b.get("name", ""))):
                     said.append(json.dumps(b.get("input"), ensure_ascii=False)[:400])
-    return "\n".join(said)[:limit]
+    out = "\n".join(said)
+    return out if len(out) <= limit else out[:limit // 2] + "\n…\n" + out[-(limit // 2):]
 
 
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
