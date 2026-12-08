@@ -42,6 +42,16 @@ HOME = Path.home()
 SUITE = Path(os.environ.get("GM_SUITE") or HOME / "GrayMatterEnvironment")
 CLEAN = {k: v for k, v in os.environ.items()
          if k not in ("GM_HOME", "NS_GRAPHS_DIR", "NEURAG_HOME", "GM_PORT", "GM_INSTANCE")}
+# The workers run with NEURON_NO_DOTENV, so they took the default embedder: on graphs
+# embedded with granite (08/12) the vector cache, stamped with its model, was ignored,
+# each side re-embedded every text and the gate's 900 s timeout fired. The live
+# embedder, and only these two keys of the live .env, ride along.
+_LIVE_ENV = SUITE / "neuron" / ".env"
+if _LIVE_ENV.is_file():
+    for _line in _LIVE_ENV.read_text(encoding="utf-8", errors="replace").splitlines():
+        _k, _, _v = _line.partition("=")
+        if _k.strip() in ("NS_EMBED_MODEL", "NS_EMBED_DIM") and _k.strip() not in os.environ:
+            CLEAN[_k.strip()] = _v.strip().strip('"\'')
 EMPTIED_MAX = 0.05
 FACT_ID = re.compile(r"\) #([0-9a-f]{8})")          # "(concept) #id": a recalled fact, not a cited one
 # Hook reminders, harness notes, and prompts of tools/ask.py (A/B tests, not the user's).

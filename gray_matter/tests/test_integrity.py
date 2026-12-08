@@ -5,8 +5,12 @@ import sqlite3
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-SPEC = importlib.util.spec_from_file_location("integrity", Path(__file__).resolve().parents[2] / "tools" / "integrity.py")
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "integrity.py"
+SPEC = importlib.util.spec_from_file_location("integrity", TOOL)
+# tools/ lives in the umbrella only: the gray-matter mirror and the Standalone job have none.
+pytestmark = pytest.mark.skipif(not TOOL.exists(), reason="tools/integrity.py is in the umbrella repo only")
 
 
 def _load():

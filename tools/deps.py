@@ -17,6 +17,7 @@ cannot see (names inside strings, docs, copies, guidance).
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import tempfile
@@ -25,7 +26,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "build", "dist", "__pycache__", ".venv", "node_modules", "vendor",
              ".pytest_cache", "graphify-out",
-             ".claude"}   # holds no tracked file; its worktrees are whole older copies of the repo
+             ".claude",   # holds no tracked file; its worktrees are whole older copies of the repo
+             "worker"}    # work/worker: local benches, git-ignored, tens of thousands of files
 TEXT = {".py", ".mjs", ".js", ".ts", ".ps1", ".cmd", ".sh", ".json", ".toml", ".md", ".html", ".txt"}
 # History and decision records may name what was removed: that is their job.
 HISTORY = re.compile(r"(^|/)(work/|docs/design/|EVOLUTION|CHANGELOG|HANDOFF|DESIGN-EVOLUTION)", re.I)
@@ -53,10 +55,14 @@ GONE = {"gray_matter_brainstorm", "brainstorm_hint", "_brainstorm_hint", "_tool_
 
 
 def files(root: Path):
-    for p in root.rglob("*"):
-        rel = p.relative_to(root)
-        if p.is_file() and p.suffix in TEXT and not SKIP_DIRS.intersection(rel.parts):
-            yield p, rel.as_posix()
+    # os.walk pruned in place: rglob entered every skipped folder before dropping its
+    # files, and work/worker (36k untracked bench files, 08/12) took the check past 120 s.
+    for d, dirs, names in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        for n in names:
+            p = Path(d, n)
+            if p.suffix in TEXT:
+                yield p, p.relative_to(root).as_posix()
 
 
 def area(rel: str) -> str:
