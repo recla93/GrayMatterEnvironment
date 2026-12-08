@@ -21,6 +21,7 @@ def srv(monkeypatch):
     monkeypatch.setattr(S, "PROACTIVE_BUDGET", 800)
     monkeypatch.setattr(S, "_last_topic", "")
     S._HOOK_SEEN.clear()
+    getattr(S, "_HOOK_PROFILED", set()).clear()
     calls = []
 
     async def fake_call(server, tool, args):
@@ -661,3 +662,27 @@ def test_the_chosen_context_wins_over_the_folder(srv, monkeypatch):
     seen = _voting(srv, monkeypatch, {})
     asyncio.run(srv._hook_recall("lavoriamo sui layer di arbor", "s1", cwd="D:/gm", context="Arbor"))
     assert seen[0]["_scope"] == "arbor" and not seen[0].get("ctx_vote"), seen[0]
+
+
+def test_a_recall_the_hook_gave_up_on_does_not_count(srv, monkeypatch):
+    """Workers cold (07/12): the hook waits 4 s, gets nothing, yet the daemon had
+    marked the profile and the facts as shown, so a client without a readable
+    transcript never got pendings, handoff or profile in that session."""
+    inner, seen = srv._call_server_async, []
+    slow = [True]
+
+    async def timed(server, tool, args):
+        if tool == "pre_turn":
+            seen.append((args["profile"], list(args["exclude"])))
+            if slow[0]:
+                await asyncio.sleep(0.2)
+            return "[neuron] CTX profile: [habit] h #aaaaaaaa\n[fix] f (c) #0a0b0c0d"
+        return await inner(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", timed)
+    monkeypatch.setattr(srv, "HOOK_DEADLINE", 0.1, raising=False)
+    asyncio.run(srv._hook_recall("primo messaggio, worker freddi", "cold"))       # late
+    slow[0] = False
+    asyncio.run(srv._hook_recall("secondo messaggio", "cold"))                     # on time
+    asyncio.run(srv._hook_recall("terzo messaggio", "cold"))
+    assert seen[1] == (True, []), "the late answer neither served the profile nor showed the fact"
+    assert seen[2][0] is False and "0a0b0c0d" in seen[2][1], "the on-time one did"

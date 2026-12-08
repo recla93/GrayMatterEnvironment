@@ -1244,6 +1244,10 @@ def _norm(s: str) -> str:
 
 
 _HOOK_SEEN: dict = {}            # session -> (kb pointers shown, fact ids shown: recalled or flashed)
+_HOOK_PROFILED: set = set()      # sessions whose hook RECEIVED the profile
+# The hook gives up after memhook.TIMEOUT (4 s): an answer built later never reached
+# the model, so it shows nothing. 0.5 s for the trip both ways.
+HOOK_DEADLINE = 3.5
 # ADR-021 use-bonus experiment, per TURN since 2026-11-24 (per session gave 4
 # sessions against 7 after a week): the arm drawn for a session's latest recall,
 # read back when its Stop hook reports which facts the turn used.
@@ -1603,15 +1607,18 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     stays a courier: start, one request, print."""
     if session not in _HOOK_SEEN and len(_HOOK_SEEN) >= _HOOK_SESSIONS_MAX:
         _HOOK_SEEN.clear()
+        _HOOK_PROFILED.clear()
         _TURN_ARM.clear()
         _CTX_CHECK.clear()
         _CTX_AUTO.clear()
     # The hook reads both from the transcript (memhook.session_memory); an older
     # hook sends neither, and the daemon's own per-session record stands in.
-    first = (session not in _HOOK_SEEN) if profile is None else bool(profile)
+    first = (session not in _HOOK_PROFILED) if profile is None else bool(profile)
     _HOOK_TURN[session] = time.time()
+    t0 = time.monotonic()
     shown, flashed = _HOOK_SEEN.setdefault(session, (set(), set()))
     flashed.update(str(i) for i in (exclude or []))
+    before = (set(shown), set(flashed))
     q = " ".join(prompt.split())[:300]
     kb_task = asyncio.ensure_future(_kb_vector_pointer(q, shown, cwd))
     # The whole message is the topic, no extracted keywords: pre_turn searches
@@ -1665,6 +1672,13 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     ctx, room = ctx or "", BUDGET + (PROFILE_BUDGET if first else 0) - len(extra)
     if len(ctx) > room:
         ctx = ctx[:max(0, room - 1)].rstrip() + "…"
+    # Late (workers cold, 07/12): the hook has already given up, so nothing here
+    # was shown: the profile stays due and the facts and pointers may come again.
+    if time.monotonic() - t0 > HOOK_DEADLINE:
+        shown.intersection_update(before[0])
+        flashed.intersection_update(before[1])
+    elif first and session:
+        _HOOK_PROFILED.add(session)
     return ctx + extra
 
 
