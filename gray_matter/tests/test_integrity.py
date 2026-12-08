@@ -47,3 +47,21 @@ def test_a_lost_fact_and_a_torn_record_fail_the_check(tmp_path):
     (live / "msgvecs_2.f16").write_bytes(np.array([[0.6, 0.8]] * 3, dtype=np.float16).tobytes() + b"\x01")
     m.check_msgvecs()
     assert m.results[0]["status"] == "FAIL" and "torn" in m.results[0]["detail"]
+
+
+def test_a_recall_slower_than_the_hook_fails_the_probe(tmp_path, monkeypatch):
+    """MISURA 3.5: a pre_turn past the hook's wait shows nothing, however right."""
+    import json
+    import subprocess
+    from types import SimpleNamespace
+    m = _load()
+    m.PY = tmp_path / "python.exe"
+    m.PY.write_text("")
+    answer = {"pre_turn": [True, 5.2, ""], "confirm": [True, 0.0, ""], "deadline": 4.0}
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=json.dumps(answer)))
+    m.check_probe()
+    assert [r["status"] for r in m.results] == ["FAIL", "PASS"], m.results
+    m.results.clear()
+    answer["pre_turn"][1] = 1.2
+    m.check_probe()
+    assert [r["status"] for r in m.results] == ["PASS", "PASS"]

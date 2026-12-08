@@ -233,6 +233,41 @@ def check_schemas() -> None:
            f"stale: {stale[:5]} (restart the daemon)" if stale else "" if both else "no Neuron tool served")
 
 
+_PROBE = """
+import json, time
+from gray_matter.cli import _send_ipc
+from gray_matter.memhook import TIMEOUT
+out = {}
+for name, tool, args in (("pre_turn", "pre_turn", {"topic": "integrity probe: is the memory answering?"}),
+                         ("confirm", "confirm", {"facts": [], "shown": []})):
+    t = time.perf_counter()
+    r = _send_ipc({"action": "call", "server": "neuron", "tool": tool, "args": args}, 30)
+    ok = isinstance(r, dict) and "error" not in r and bool(str(r.get("result") or "").strip())
+    out[name] = [ok, round(time.perf_counter() - t, 2), "" if ok else str(r)[:200]]
+out["deadline"] = TIMEOUT
+print(json.dumps(out))
+"""
+
+
+def check_probe() -> None:
+    """MISURA 3.5: one recall and one empty confirm through the live daemon, timed. A
+    pre_turn slower than the hook's wait shows nothing to the model, however right."""
+    if not PY.exists():
+        report("probe", None, "live probe", f"no {PY}")
+        return
+    try:
+        r = subprocess.run([str(PY), "-I", "-c", _PROBE], capture_output=True, text=True,
+                           cwd=tempfile.gettempdir(), timeout=120)
+        p = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception as e:  # noqa: BLE001 — no daemon: say so, do not guess
+        report("probe", False, "live probe", f"no answer: {e}")
+        return
+    (ok, s, err), deadline = p["pre_turn"], p["deadline"]
+    report("probe", ok and s < deadline, f"pre_turn answered in {s} s (hook waits {deadline} s)", err)
+    ok, s, err = p["confirm"]
+    report("probe", ok, f"empty confirm answered in {s} s", err)
+
+
 def snapshot() -> Path:
     dst = BACKUPS / f"graphs-{time.strftime('%Y-%m-%d-%H%M%S')}"
     shutil.copytree(GRAPHS, dst, ignore=shutil.ignore_patterns("*.shm"))
@@ -256,6 +291,7 @@ def main() -> int:
     check_logs(max(installed.values(), default=0.0))
     check_cohesion()
     check_schemas()
+    check_probe()
     if a.json:
         print(json.dumps({"backup": str(backup or ""), "results": results}, indent=1))
     else:
