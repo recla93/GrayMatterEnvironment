@@ -59,6 +59,16 @@ def _start_ollama():
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def _stop(proc) -> None:
+    """Stop `ollama serve` and its model runners: terminate() alone left llama-server.exe
+    orphaned holding ~6 GB of VRAM (09/12)."""
+    import subprocess
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.terminate()
+
+
 def _logs() -> Path:
     from gray_matter.paths import logs_dir
     return logs_dir()
@@ -182,7 +192,7 @@ def main(argv=None) -> int:
             return 0
         finally:
             if started:
-                started.terminate()
+                _stop(started)
     s = simulate(rows, verdicts, a.n)
     print(f"turns {len(rows)}  showings judged {s['judged']}  useful {s['useful']}")
     print(f"rule n={a.n}: cut {s['cut_useless']} useless, {s['cut_useful']} useful | precision "

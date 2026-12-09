@@ -40,5 +40,6 @@ def test_judge_starts_ollama_when_down_and_stops_it(monkeypatch, tmp_path):
         stopped = False
         def terminate(self): Proc.stopped = True
     monkeypatch.setattr(N, "_start_ollama", lambda: Proc())
+    monkeypatch.setattr(N, "_stop", lambda p: p.terminate())
     assert N.main(["judge"]) == 0
     assert Proc.stopped and (tmp_path / "negshadow.json").read_text() == '{"1|f1": 1}'
