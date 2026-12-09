@@ -34,6 +34,31 @@ SYSTEM = ("An AI coding assistant works with a user on a software project. Befor
           'Reply with JSON only: {"useful": true} or {"useful": false}.')
 
 
+def _ollama_up(wait: float = 0.0) -> bool:
+    """Ollama answers /api/tags, within `wait` seconds."""
+    end = time.time() + wait
+    while True:
+        try:
+            urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=5).read()
+            return True
+        except OSError:
+            if time.time() >= end:
+                return False
+            time.sleep(1)
+
+
+def _start_ollama():
+    """`ollama serve` in the background, or None. The PC is off at night, so the task
+    runs at wake, before Ollama is up (09/12: 20 pairs skipped)."""
+    import shutil
+    import subprocess
+    exe = shutil.which("ollama") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
+    if not os.path.exists(exe):
+        return None
+    return subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 def _logs() -> Path:
     from gray_matter.paths import logs_dir
     return logs_dir()
@@ -137,20 +162,27 @@ def main(argv=None) -> int:
         todo = [(r, f) for r in rows for f in r["shown"]
                 if f"{r['t']}|{f}" not in verdicts and f in text and f not in (r.get("used") or [])]
         todo = todo[:a.limit] if a.limit else todo
-        try:                                   # a night with Ollama off is a night skipped
-            urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=5).read()
-        except OSError as e:
-            print(f"{time.strftime('%Y-%m-%d %H:%M')} Ollama not reachable ({e}): {len(todo)} pairs left")
+        if not todo:
+            print(f"{time.strftime('%Y-%m-%d %H:%M')} nothing to judge")
             return 0
-        t0 = time.time()
-        for i, (r, f) in enumerate(todo, 1):
-            verdicts[f"{r['t']}|{f}"] = ask(a.model, r, text[f])
-            if i % 20 == 0 or i == len(todo):
-                out.write_text(json.dumps(verdicts), encoding="utf-8")
-                print(f"  {i}/{len(todo)}  {(time.time() - t0) / i:.1f}s/pair", flush=True)
-        print(f"{time.strftime('%Y-%m-%d %H:%M')} {len(rows)} turns with a message, "
-              f"{len(todo)} pairs judged -> {out}")
-        return 0
+        started = None if _ollama_up() else _start_ollama()   # started here, stopped here
+        try:
+            if not _ollama_up(90 if started else 0):
+                print(f"{time.strftime('%Y-%m-%d %H:%M')} Ollama not reachable"
+                      f"{'' if started else ', not startable'}: {len(todo)} pairs left")
+                return 0
+            t0 = time.time()
+            for i, (r, f) in enumerate(todo, 1):
+                verdicts[f"{r['t']}|{f}"] = ask(a.model, r, text[f])
+                if i % 20 == 0 or i == len(todo):
+                    out.write_text(json.dumps(verdicts), encoding="utf-8")
+                    print(f"  {i}/{len(todo)}  {(time.time() - t0) / i:.1f}s/pair", flush=True)
+            print(f"{time.strftime('%Y-%m-%d %H:%M')} {len(rows)} turns with a message, "
+                  f"{len(todo)} pairs judged -> {out}")
+            return 0
+        finally:
+            if started:
+                started.terminate()
     s = simulate(rows, verdicts, a.n)
     print(f"turns {len(rows)}  showings judged {s['judged']}  useful {s['useful']}")
     print(f"rule n={a.n}: cut {s['cut_useless']} useless, {s['cut_useful']} useful | precision "

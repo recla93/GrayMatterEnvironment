@@ -21,3 +21,24 @@ def test_n_two_waits_for_a_second_useless_showing():
     rows = [{"t": t, "shown": ["a"], "used": []} for t in (1, 2, 3)]
     s = simulate(rows, {"1|a": 0, "2|a": 0, "3|a": 1}, n=2)
     assert s["cut_useful"] == 1 and s["cut_useless"] == 0 and s["useful_kept"] == 0.0
+
+
+def test_judge_starts_ollama_when_down_and_stops_it(monkeypatch, tmp_path):
+    """09/12: the PC is off at night, the task runs at wake before Ollama is up and
+    skipped every pair. Now it starts Ollama, judges, and stops what it started."""
+    from gray_matter.bench import negshadow as N
+    (tmp_path / "use_experiment.jsonl").write_text(
+        '{"t": 1, "shown": ["f1"], "used": [], "msg": "hi"}\n', encoding="utf-8")
+    monkeypatch.setattr(N, "_logs", lambda: tmp_path)
+    monkeypatch.setattr(N, "fact_texts", lambda g: {"f1": "a fact"})
+    monkeypatch.setattr(N, "_graphs", lambda g: None)
+    monkeypatch.setattr(N, "ask", lambda m, r, t: 1)
+    up = iter([False, True])
+    monkeypatch.setattr(N, "_ollama_up", lambda wait=0.0: next(up))
+
+    class Proc:
+        stopped = False
+        def terminate(self): Proc.stopped = True
+    monkeypatch.setattr(N, "_start_ollama", lambda: Proc())
+    assert N.main(["judge"]) == 0
+    assert Proc.stopped and (tmp_path / "negshadow.json").read_text() == '{"1|f1": 1}'
