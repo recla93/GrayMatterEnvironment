@@ -196,6 +196,14 @@ class StopRun(Exception):
     """The provider refuses both arms (quota): stop, keep what was measured."""
 
 
+def dead(r: dict) -> bool:
+    """The provider failed this run: a quota or provider error, or a run that
+    spent no token and did not end well. On 12/11 the free model stopped at t14
+    with no quota message: OFF exited 1 in 4 s, ON hung to the timeout, and the
+    pilot recorded twelve tasks of zeros as results."""
+    return r["rc"] in ("quota", "provider-error") or (r["rc"] != 0 and r["input"] + r["output"] == 0)
+
+
 def main(argv=None) -> int:
     global MODEL
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -260,7 +268,7 @@ def main(argv=None) -> int:
                         print("    " + r["text"][:400].replace("\n", "\n    "))
                 rows.append(row)
                 save(rows)                   # after every task: a stopped run keeps what it measured
-                if all(row[arm]["rc"] in ("quota", "provider-error") for arm in ("on", "off")):
+                if all(dead(row[arm]) for arm in ("on", "off")):
                     print("both arms failed on the provider (quota?): stopping, results so far are saved")
                     raise StopRun
     except StopRun:
