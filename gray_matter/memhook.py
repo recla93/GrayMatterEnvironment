@@ -322,7 +322,10 @@ def _blocks(e: dict) -> list:
 
 
 def _is_user_turn(e: dict) -> bool:
-    if e.get("type") != "user" or e.get("isSidechain") or e.get("isMeta"):
+    # A context compaction writes its summary as a user entry inside the turn
+    # (2026-12-10): it reset the turn, the recall shown before it was lost, and
+    # the shadow log missed that message.
+    if e.get("type") != "user" or e.get("isSidechain") or e.get("isMeta") or e.get("isCompactSummary"):
         return False
     return not any(b.get("type") == "tool_result" for b in _blocks(e))
 

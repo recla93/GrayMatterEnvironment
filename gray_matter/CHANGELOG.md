@@ -1,6 +1,10 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **A context compaction no longer splits the turn.** The hook read the
+  compaction summary, a user entry written inside the turn, as a new message:
+  the facts recalled for the real message were dropped and the shadow log
+  missed that turn.
 - **Granite is the default embedder on every PC.** The installers no longer
   pick MiniLM below 12 GB of RAM: embedding 200 live facts in one process,
   granite's working set stayed under MiniLM's (1.81 against 1.94 GB), and on

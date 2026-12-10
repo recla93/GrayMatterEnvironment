@@ -350,6 +350,20 @@ def test_the_stop_hook_reports_the_recalled_facts_the_turn_used(tmp_path, monkey
     assert sent == [], "the Stop after our own reminder must not count the turn twice"
 
 
+def test_a_compaction_inside_the_turn_keeps_its_recall(tmp_path, monkeypatch):
+    """The compaction summary is a user entry written mid-turn: it is not the
+    user's message, so the facts recalled for that message still count."""
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda msg: sent.append(msg) or "")
+    recall = _recalled("facts: [fix] the installer writes deploy_hooks.py under claude_pzs8 (installer) #aaaaaaaa")
+    summary = {"type": "user", "isCompactSummary": True, "isVisibleInTranscriptOnly": True,
+               "message": {"role": "user", "content": "This session is being continued..."}}
+    _stop(tmp_path, USER, recall, _assistant(_tool("Read", file_path="deploy_hooks.py")), RESULT,
+          summary, _assistant({"type": "text", "text": "claude_pzs8 is the MSIX id"}))
+    confirms = [m for m in sent if m.get("tool") == "confirm"]
+    assert confirms and confirms[0]["args"]["shown"] == ["aaaaaaaa"], sent
+
+
 def test_a_fact_shown_as_a_gist_is_judged_on_its_full_text(tmp_path, monkeypatch):
     """A gist holds too few distinctive words to match (0 of 14 on the real
     sessions): the hook asks Neuron for the text it stands for."""
