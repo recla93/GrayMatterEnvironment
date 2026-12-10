@@ -30,7 +30,7 @@ SKIP_DIRS = {".git", "build", "dist", "__pycache__", ".venv", "node_modules", "v
              "worker"}    # work/worker: local benches, git-ignored, tens of thousands of files
 TEXT = {".py", ".mjs", ".js", ".ts", ".ps1", ".cmd", ".sh", ".json", ".toml", ".md", ".html", ".txt"}
 # History and decision records may name what was removed: that is their job.
-HISTORY = re.compile(r"(^|/)(work/|docs/design/|EVOLUTION|CHANGELOG|HANDOFF|DESIGN-EVOLUTION)", re.I)
+HISTORY = re.compile(r"(^|/)(work/|bench/results/|docs/design/|EVOLUTION|CHANGELOG|HANDOFF|DESIGN-EVOLUTION)", re.I)
 TWINS = ("neurag/clients", "neuron/src/neuron/clients")
 # The I/O contract (work/design/CONTRATTO-IO-2026-11-14.md); the announced sets are
 # asserted by neuron/tests/test_tool_diet.py and gray_matter/tests/test_tool_diet_routing.py.
