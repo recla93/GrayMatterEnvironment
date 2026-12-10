@@ -1,6 +1,10 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The ADR-021 arm is gone.** The recall no longer draws a bonus or control
+  arm per turn, `pre_turn` gets no `arm`, and `bench/ledger.py --experiment`
+  is removed: the use bonus was measured and never adopted. The per-turn log
+  stays, without the `arm` field, for the V8 shadow judge.
 - **The answer at the end of a long turn is read.** The Stop hook sent Neuron the
   first 8000 characters of the turn, and the answer to the user is at its end. It
   now sends the head and the tail, 8000 each: on 96 real turns over 8000

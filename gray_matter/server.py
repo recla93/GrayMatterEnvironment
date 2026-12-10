@@ -1248,10 +1248,6 @@ _HOOK_PROFILED: set = set()      # sessions whose hook RECEIVED the profile
 # The hook gives up after memhook.TIMEOUT (4 s): an answer built later never reached
 # the model, so it shows nothing. 0.5 s for the trip both ways.
 HOOK_DEADLINE = 3.5
-# ADR-021 use-bonus experiment, per TURN since 2026-11-24 (per session gave 4
-# sessions against 7 after a week): the arm drawn for a session's latest recall,
-# read back when its Stop hook reports which facts the turn used.
-_TURN_ARM: dict = {}
 # V8 shadow mode (2026-12-08): the turn's message and previous exchange, logged
 # beside its shown facts so a LOCAL judge can grade each (message, fact) pair at
 # night. The log stays on this machine, like the graphs.
@@ -1259,21 +1255,21 @@ _TURN_MSG: dict = {}
 
 
 def _log_use(session: str, args: dict) -> None:
-    """One line per turn into logs/use_experiment.jsonl: the arm of the turn's
-    recall, the facts it showed and those the turn used (memhook.used_facts,
+    """One line per turn into logs/use_experiment.jsonl: the facts the turn's
+    recall showed and those the turn used (memhook.used_facts,
     the distinctive-word measure), and the message they were shown for. Its own
     log, not the transcripts: those of 08-20/11 were lost. Best-effort: a write
     error never fails the confirm."""
-    a = _TURN_ARM.pop(session, None)
-    msg, around = _TURN_MSG.pop(session, ("", ""))
-    if a is None or not isinstance(args, dict):
+    turn = _TURN_MSG.pop(session, None)
+    if turn is None or not isinstance(args, dict):
         return
+    msg, around = turn
     try:
         from gray_matter.paths import logs_dir
         p = logs_dir() / "use_experiment.jsonl"
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"t": round(time.time()), "arm": a,
+            fh.write(json.dumps({"t": round(time.time()),
                                  "shown": list(args.get("shown") or []),
                                  "used": list(args.get("facts") or []),
                                  "msg": msg, "around": around}, ensure_ascii=False) + "\n")
@@ -1615,7 +1611,6 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     if session not in _HOOK_SEEN and len(_HOOK_SEEN) >= _HOOK_SESSIONS_MAX:
         _HOOK_SEEN.clear()
         _HOOK_PROFILED.clear()
-        _TURN_ARM.clear()
         _TURN_MSG.clear()
         _CTX_CHECK.clear()
         _CTX_AUTO.clear()
@@ -1635,12 +1630,9 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # 2026-11-06: extracted topic -> wasapi/endpoint-audio, message -> release/
     # installer/daemon. ponytail: no keywords at all; graph-filtered ones only
     # if the dry-run log shows recall missing concepts the message names.
-    import random
-    _TURN_ARM[session] = random.random() < 0.5   # ADR-021, drawn per turn; logged by _log_use
     _TURN_MSG[session] = (" ".join(prompt.split())[:1200], (around or "")[-1400:])
     args = {"topic": q, "profile": first,      # ADR-015 D7.1: user/habit once per session
-            "exclude": sorted(flashed),
-            "arm": _TURN_ARM[session]}         # ADR-021: inert while NEURON_FACT_USE_BONUS is 0
+            "exclude": sorted(flashed)}
     if around:                                 # the previous exchange: names concepts, never embedded
         args["around"] = around[:2000]
     # The context the user chose in this session (a switch_context the hook saw)

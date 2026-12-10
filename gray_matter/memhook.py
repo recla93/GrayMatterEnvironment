@@ -521,7 +521,7 @@ def save(payload: dict) -> str:
         "args": {"topic": " ".join("#" + i for i in ids), **_scope(payload)}}))
     if shown:     # best-effort like the recall: no daemon, no signal
         _ipc({"action": "call", "server": "neuron", "tool": "confirm",
-              "session": str(payload.get("session_id") or ""),   # the daemon logs the turn's arm
+              "session": str(payload.get("session_id") or ""),   # the daemon logs the turn's shown and used facts
               "args": {"facts": used, "shown": shown, "reply": reply_text(entries), **_scope(payload)}})
     prompt, wrote, work, chars = last_turn(entries)
     if not prompt:
