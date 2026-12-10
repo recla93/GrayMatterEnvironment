@@ -113,8 +113,6 @@ def run_one(oc: str, env: dict, prompt: str, timeout: int, cwd: Path = REPO) -> 
                 rc = "provider-error" if failed.is_set() else "timeout"
     threads[0].join(5)
     out = "".join(chunks)
-    if QUOTA.search(out):
-        rc = "quota"
     r = {"secs": round(time.monotonic() - t0, 1), "rc": rc, "input": 0, "output": 0, "reasoning": 0,
          "cache_read": 0, "steps": 0, "tools_memory": 0, "tools_explore": 0, "tool_names": [], "text": ""}
     texts = []
@@ -139,6 +137,10 @@ def run_one(oc: str, env: dict, prompt: str, timeout: int, cwd: Path = REPO) -> 
             texts.append(part.get("text") or "")
         elif e.get("type") == "error":
             texts.append(f"[error] {e.get('error')}")
+            # Only the provider's own error: the whole stream also holds the files the
+            # agent reads, and ab.py itself says "rate-limit" (10/12: 5 good runs voided).
+            if QUOTA.search(json.dumps(e.get("error"))):
+                r["rc"] = "quota"
     r["text"] = "\n".join(texts)
     return r
 
@@ -196,6 +198,21 @@ class StopRun(Exception):
     """The provider refuses both arms (quota): stop, keep what was measured."""
 
 
+def or_usage() -> float:
+    """OpenRouter's running total for the key OpenCode uses, in $ (the real charge,
+    cache included): a paid A/B stops on what was spent, not on an estimate."""
+    import urllib.request
+    key = json.loads((Path.home() / ".local/share/opencode/auth.json").read_text(encoding="utf-8"))["openrouter"]["key"]
+    req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
+    for wait in (5, 15, 30, 0):          # the Windows DNS fails now and then (10/12)
+        try:
+            return float(json.load(urllib.request.urlopen(req, timeout=30))["data"]["usage"])
+        except OSError:
+            if not wait:
+                raise
+            time.sleep(wait)
+
+
 def dead(r: dict) -> bool:
     """The provider failed this run: a quota or provider error, or a run that
     spent no token and did not end well. On 12/11 the free model stopped at t14
@@ -216,6 +233,8 @@ def main(argv=None) -> int:
     ap.add_argument("--outside", action="store_true",
                     help="work in an empty folder: the agent cannot read the answer from the repo")
     ap.add_argument("--memory-only", action="store_true", help="leave the control tasks out")
+    ap.add_argument("--max-usd", type=float, default=0.0,
+                    help="an OpenRouter model: stop once the real spend of this run passes it")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     MODEL = a.model           # run_one and the saved result read it
@@ -245,6 +264,7 @@ def main(argv=None) -> int:
     arms = {"on": ISO.env(),
             "off": dict(CLEAN, XDG_CONFIG_HOME=str(off_home))}
     rows = []
+    usd0 = or_usage() if a.max_usd else 0.0
     try:
         for rep in range(a.reps):
             # A fresh copy per repetition: facts the ON arm saved in one must not help the next.
@@ -268,6 +288,12 @@ def main(argv=None) -> int:
                         print("    " + r["text"][:400].replace("\n", "\n    "))
                 rows.append(row)
                 save(rows)                   # after every task: a stopped run keeps what it measured
+                if a.max_usd:
+                    spent = or_usage() - usd0
+                    print(f"    spent ${spent:.4f} of ${a.max_usd}", flush=True)
+                    if spent > a.max_usd:
+                        print("spend cap reached: stopping, results so far are saved")
+                        raise StopRun
                 if all(dead(row[arm]) for arm in ("on", "off")):
                     print("both arms failed on the provider (quota?): stopping, results so far are saved")
                     raise StopRun
