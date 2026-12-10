@@ -496,18 +496,14 @@ echo "Installing the gateway (register + hooks + manifest)..."
 # without ever running Neuron's own installer, so these users were never given
 # the choice. Keep in sync with $EmbedModels in install.ps1 and with
 # neuron/install.sh.
-GM_EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - default, best recall; suite ~2.5 GB RAM (8 GB PC minimum)"
-GM_EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light, for a weak PC; suite ~1.5 GB RAM"
-GM_EM_3="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - balanced: mpnet's recall with less noise at MiniLM's RAM; suite ~1.5 GB RAM"
+GM_EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - best recall, heaviest; suite ~2.5 GB RAM (8 GB PC minimum)"
+GM_EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light; suite ~1.5 GB RAM"
+GM_EM_3="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; suite ~1.5 GB RAM"
 GM_MODEL=""; GM_DIM=""; GM_SIZE=""
-# Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
-# +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
-_ram_gb() {
-    if [ -r /proc/meminfo ]; then awk '/^MemTotal/ {print int($2 / 1048576 + 0.5)}' /proc/meminfo
-    else echo $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )); fi
-}
-RAM_GB=$(_ram_gb 2>/dev/null || echo 0)
-GM_EM_DEF="$GM_EM_1"; [ "${RAM_GB:-0}" -gt 0 ] && [ "${RAM_GB:-0}" -lt 12 ] && GM_EM_DEF="$GM_EM_2"
+# Granite is the default on every PC (2026-12-10): embedding 200 live facts in
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
+# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
+GM_EM_DEF="$GM_EM_3"
 _gm_set() { GM_MODEL="${1%%|*}"; _r="${1#*|}"; GM_DIM="${_r%%|*}"; _r="${_r#*|}"; GM_SIZE="${_r%%|*}"; }
 gm_select_embed_model() {
     if [ -n "${GM_EMBED_MODEL:-}" ]; then
@@ -527,9 +523,8 @@ gm_select_embed_model() {
         i=$((i + 1))
     done
     echo ""
-    [ "$GM_EM_DEF" = "$GM_EM_2" ] && echo "  This PC has $RAM_GB GB of RAM: the light model is the default."
     echo "  Changing this later requires re-embedding the whole store."
-    _d=1; [ "$GM_EM_DEF" = "$GM_EM_2" ] && _d=2
+    _d=3
     printf "  Choice [%s]: " "$_d"; read -r mc || mc=""
     case "$mc" in
         1) _gm_set "$GM_EM_1" ;;

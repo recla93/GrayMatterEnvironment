@@ -1,6 +1,11 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **Granite is the default embedder on every PC.** The installers no longer
+  pick MiniLM below 12 GB of RAM: embedding 200 live facts in one process,
+  granite's working set stayed under MiniLM's (1.81 against 1.94 GB), and on
+  08/12 it kept mpnet's useful facts. A reinstall keeps the model a memory was
+  built with.
 - **The ADR-021 arm is gone.** The recall no longer draws a bonus or control
   arm per turn, `pre_turn` gets no `arm`, and `bench/ledger.py --experiment`
   is removed: the use bonus was measured and never adopted. The per-turn log

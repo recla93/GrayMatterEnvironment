@@ -990,14 +990,14 @@ if ($NeuronDir) {
 # the choice. Same list and same persistence (neuron.config.set_user_env) as
 # neuron/install.ps1 — keep the two in sync.
 $EmbedModels = @(
-    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - default, best recall (2x storage per vector); suite ~2.5 GB RAM (8 GB PC minimum)" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light, for a weak PC; suite ~1.5 GB RAM" },
-    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - balanced: mpnet's recall with less noise at MiniLM's RAM; suite ~1.5 GB RAM" }
+    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - best recall, heaviest (2x storage per vector); suite ~2.5 GB RAM (8 GB PC minimum)" },
+    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light; suite ~1.5 GB RAM" },
+    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; suite ~1.5 GB RAM" }
 )
-# Below 12 GB of RAM the light model is the default (2026-12-08: mpnet takes
-# +1.8 GB in the process, MiniLM +0.64 GB, for 13% fewer useful facts).
-$RamGB = try { [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { 0 }
-$EmbedDefault = if ($RamGB -gt 0 -and $RamGB -lt 12) { 1 } else { 0 }
+# Granite is the default on every PC (2026-12-10): embedding 200 live facts in
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
+# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
+$EmbedDefault = 2
 function Select-GmEmbedModel {
     if ($EmbedModel) {
         foreach ($m in $EmbedModels) { if ($m.name -eq $EmbedModel) { return $m } }
@@ -1011,7 +1011,6 @@ function Select-GmEmbedModel {
         Write-Host ("        {0}  ({1}-dim, {2})" -f $m.name, $m.dim, $m.size)
     }
     Write-Host ""
-    if ($EmbedDefault) { Write-Host "  This PC has $RamGB GB of RAM: the light model is the default." }
     Write-Host "  Changing this later requires re-embedding the whole store."
     try { $a = Read-Host "  Choice [$($EmbedDefault + 1)]" } catch { $a = "" }
     if ($a -match '^[1-9][0-9]*$' -and [int]$a -le $EmbedModels.Count) { return $EmbedModels[[int]$a - 1] }

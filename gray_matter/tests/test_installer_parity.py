@@ -261,7 +261,20 @@ def test_a_reinstall_keeps_the_memorys_model(project, suffix):
     src = _read(project, suffix)
     assert "saved_embed_model" in src, f"{project}/install{suffix}: a reinstall can switch the model"
     first = src.index("paraphrase-multilingual-mpnet-base-v2")
-    assert first < src.index("paraphrase-multilingual-MiniLM-L12-v2"), f"{project}/install{suffix}: mpnet is not the default"
+    assert first < src.index("paraphrase-multilingual-MiniLM-L12-v2"), f"{project}/install{suffix}: the menu order moved"
+
+
+@pytest.mark.parametrize("project", ["gray_matter", "neuron"])
+@pytest.mark.parametrize("suffix", [".ps1", ".sh"])
+def test_granite_is_the_default_on_every_pc(project, suffix):
+    """2026-12-10: granite's working set stayed under MiniLM's on 200 live facts,
+    so no RAM rule picks MiniLM. The default is the menu's third entry, granite."""
+    src = _read(project, suffix)
+    assert "lt 12" not in src and "RamGB" not in src and "RAM_GB" not in src, f"{project}/install{suffix}: a RAM rule is back"
+    third = ("$EmbedDefault = 2" if suffix == ".ps1" else 'EM_DEF="$' + ("GM_" if project == "gray_matter" else "") + 'EM_3"')
+    assert third in src, f"{project}/install{suffix}: granite is not the default"
+    entries = [l for l in src.splitlines() if "multilingual (EN+IT)" in l and ("@{ name" in l or "EM_" in l)]
+    assert "granite-embedding-97m-multilingual-r2" in entries[2], entries
 
 
 @pytest.mark.parametrize("suffix", [".ps1", ".sh"])
