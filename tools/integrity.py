@@ -65,6 +65,12 @@ def check_packages() -> dict:
         return when
     for name, src in SOURCES.items():
         inst = sp / name
+        # gray_matter.server.paused_subservers: NeuRAG is off unless GM_WITH_NEURAG=1,
+        # and the installers skip it too, so its installed copy stays old (10/12: a
+        # FAIL on its vendored wheel after every install, with nothing broken).
+        if name == "neurag" and os.environ.get("GM_WITH_NEURAG") != "1":
+            report("packages", None, name, "paused (GM_WITH_NEURAG=1 brings it back): not served, not reinstalled")
+            continue
         if not inst.is_dir() or not src.is_dir():
             report("packages", None, name, "not installed or no source in this checkout")
             continue
