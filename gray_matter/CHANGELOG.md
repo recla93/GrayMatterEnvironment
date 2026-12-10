@@ -1,6 +1,10 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The gateway starts in 1 s, not 3.** Checking whether a process is alive
+  no longer launches `tasklist` once per PID: it asks Windows directly. In
+  OpenCode the first model call left before the memory tools were ready, and
+  the late tools cost a whole extra call.
 - **A context compaction no longer splits the turn.** The hook read the
   compaction summary, a user entry written inside the turn, as a new message:
   the facts recalled for the real message were dropped and the shadow log

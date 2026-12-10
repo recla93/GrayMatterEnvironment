@@ -147,3 +147,19 @@ def test_a_daemon_serving_live_stdio_is_not_an_orphan():
         assert [e["role"] for e in pids.orphans()] == ["daemon"]
     finally:
         daemon.kill(); daemon.wait()
+
+
+def test_alive_answers_without_a_process_per_pid():
+    """10/12: one `tasklist` per PID made the gateway start in 3 s; the check now
+    asks the OS directly. A child is alive until killed; a protected system
+    process (access denied) still exists; an unused PID does not."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert pids.alive(os.getpid()) and pids.alive(child.pid)
+    finally:
+        child.kill()
+        child.wait()
+    assert not pids.alive(child.pid)
+    assert not pids.alive(0) and not pids.alive(999_999_999 // 1000 * 4 + 2)
+    if os.name == "nt":
+        assert pids.alive(4)          # System: OpenProcess is denied, yet it runs

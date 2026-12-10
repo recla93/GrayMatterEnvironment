@@ -37,12 +37,21 @@ def alive(pid: int) -> bool:
         return False
     try:
         if os.name == "nt":
-            r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                               capture_output=True, text=True, timeout=10,
-                               creationflags=_NO_WINDOW)
-            # `tasklist` senza match stampa comunque un banner: cercare il PID
-            # come parola è l'unico modo per non leggere "INFO:" come un sì.
-            return str(pid) in (r.stdout or "")
+            # Asked of Windows directly: one `tasklist` process per PID cost the
+            # gateway ~1.3 s at every start (10/12), and OpenCode's first model
+            # step left before the tools were there, paying a whole extra call.
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = ctypes.c_void_p
+            h = k32.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return ctypes.get_last_error() == 5      # access denied: it exists
+            try:
+                code = ctypes.c_ulong()
+                k32.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+                return code.value == 259                 # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(h))
         os.kill(pid, 0)          # segnale 0 = solo test di esistenza
         return True
     except Exception:            # noqa: BLE001 — tasklist assente, permessi, …

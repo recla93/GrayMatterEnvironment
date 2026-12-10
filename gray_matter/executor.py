@@ -40,16 +40,8 @@ _HOOK_MARKERS = ("neuron_sessionstart_hook", "neuron-handshake", "neuron-guard")
 # --------------------------------------------------------------------------
 
 def _alive(pid: int) -> bool:
-    try:
-        if os.name == "nt":
-            r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                               capture_output=True, text=True, timeout=10,
-                               creationflags=_NO_WINDOW)
-            return str(pid) in r.stdout
-        os.kill(pid, 0)
-        return True
-    except Exception:  # noqa: BLE001
-        return False
+    from gray_matter.pids import alive
+    return alive(pid)
 
 
 def _tracked_pids() -> list[int]:
