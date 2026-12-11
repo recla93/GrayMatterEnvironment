@@ -76,6 +76,8 @@ and the installer runs from inside Claude Desktop too. What still matters:
   installer refuses to run from there; start it outside the container with
   `Win32_Process Create`, or move the suite to the home.
 - **`GM_YES=1`**, so nothing waits on a prompt nobody can answer.
+- **No `-EmbedModel`** on a reinstall: without it the installer keeps the model
+  the memory was built with; an explicit one wins and switches the vector space.
 
 ```powershell
 $suite = "<suite folder>"     # e.g. $env:USERPROFILE\GrayMatterEnvironment
@@ -84,7 +86,6 @@ $log   = "$suite\install-$(Get-Date -Format yyyy-MM-dd).log"
 $cmd   = "powershell -NoProfile -ExecutionPolicy Bypass -Command `"" +
          "`$env:GM_HOME='$suite'; `$env:GM_YES='1'; " +
          "& '$repo\gray_matter\install.ps1' -Force -Client detected " +
-         "-EmbedModel sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 " +
          "*> '$log'`""
 Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd }
 ```

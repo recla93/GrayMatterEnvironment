@@ -31,7 +31,7 @@
 - **Sentence-transformers (PyTorch):** ~2GB dependency. Heavy for what amounts to 384-dim vectors.
 - **TF-IDF only:** No semantic understanding. "Spring Boot" and "spring framework" are unrelated.
 
-**Choice:** ONNX Runtime + fastembed (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384-dim). Lazy-loaded on first use. Both Neuron and NeuRAG default to this exact model (NeuRAG reads `NS_EMBED_MODEL`) so the two stores share one vector space.
+**Choice:** ONNX Runtime + fastembed, lazy-loaded on first use. Each store has the default its bench chose: Neuron `ibm-granite/granite-embedding-97m-multilingual-r2` (384-dim, since 2026-12-11), NeuRAG `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, better on documents). NeuRAG follows `NS_EMBED_MODEL` when its own `NEURAG_EMBED_MODEL` is unset.
 
 **Why:** ONNX runs on CPU without PyTorch. Model is ~130MB, downloads once. fastembed wraps it cleanly. TF-IDF kept as transparent fallback if ONNX unavailable.
 

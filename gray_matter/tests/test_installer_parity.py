@@ -366,9 +366,9 @@ def test_every_installer_agrees_on_one_vector_space(project):
 
     What must never appear is a THIRD answer: a different default of its own.
     """
-    # Since 2026-11-27 each store has its own default, measured on its bench:
-    # mpnet for Neuron (and GM, which installs it), MiniLM-L12 for NeuRAG.
-    default = "paraphrase-multilingual-MiniLM-L12-v2" if project == "neurag" else "paraphrase-multilingual-mpnet-base-v2"
+    # Each store has its own default, measured on its bench: granite for Neuron
+    # (and GM, which installs it) since 2026-12-10, MiniLM-L12 for NeuRAG.
+    default = "paraphrase-multilingual-MiniLM-L12-v2" if project == "neurag" else "granite-embedding-97m-multilingual-r2"
     for suffix in (".ps1", ".sh"):
         body = _read(project, suffix)
         assert default in body, f"{project}/install{suffix}: does not name its default ({default})"

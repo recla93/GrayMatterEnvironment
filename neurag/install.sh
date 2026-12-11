@@ -150,7 +150,7 @@ ensure_python() {
 # var: the MCP client respawns the server from an arbitrary cwd.
 # Keep in sync with $EmbedModels in install.ps1.
 EM_1="|0|0 MB|MiniLM-L12 multilingual (paraphrase-multilingual-MiniLM-L12-v2) - default, best on documents"
-EM_2="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|mpnet multilingual - Neuron's default, worse here on documents (2x storage)"
+EM_2="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|mpnet multilingual - Neuron's heaviest choice, worse here on documents (2x storage)"
 CHOSEN_MODEL=""; CHOSEN_DIM=""; CHOSEN_SIZE=""
 _set_chosen() {
     CHOSEN_MODEL="${1%%|*}"; _r="${1#*|}"

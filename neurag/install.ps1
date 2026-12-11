@@ -271,7 +271,7 @@ function Ensure-Python {
 # Names/dims verified against fastembed's list_supported_models().
 $EmbedModels = @(
     @{ name = "";                                                            dim = 0;    size = "0 MB";   note = "MiniLM-L12 multilingual (paraphrase-multilingual-MiniLM-L12-v2) - default, best on documents" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "mpnet multilingual - Neuron's default, worse here on documents (2x storage)" }
+    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "mpnet multilingual - Neuron's heaviest choice, worse here on documents (2x storage)" }
 )
 function Select-EmbedModel {
     if ($EmbedModel) {
