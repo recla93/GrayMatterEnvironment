@@ -145,6 +145,12 @@ DOCS: "dict[tuple[str, str], tuple[str, str, str, str]]" = {
         "Calls a Neuron tool through the gateway.",
         "For testing and diagnosis: proves the client → gateway → worker path actually works.",
     ),
+    ("gray-matter", "pending"): (
+        "Elenca i pending aperti di un contesto della memoria, nell'ordine dell'avvio di sessione, più quelli a data e quelli esterni.",
+        "Per rivedere cosa resta da fare quando vuoi, non solo al primo messaggio di una sessione.",
+        "Lists the open pendings of a memory context, in the session start's order, plus the scheduled and the external ones.",
+        "To review what is left to do whenever you want, not only at a session's first message.",
+    ),
     ("gray-matter", "gm-neurag"): (
         "Chiama un tool di NeuRAG passando dal gateway.",
         "Come gm-neuron, ma per la base di conoscenza.",
@@ -668,6 +674,9 @@ ARG_DOCS: "dict[object, tuple[str, str]]" = {
     ("gray-matter", "gm-neurag", "args"): (
         'Parametri in JSON, per esempio {"query": "spring boot"}. Vuoto = nessuno.',
         'Parameters as JSON, for example {"query": "spring boot"}. Empty = none.'),
+    ("gray-matter", "pending", "context"): (
+        "Nome del contesto, per esempio graymatter. Vuoto = quello attivo; inbox = tutti i progetti.",
+        "Context name, for example graymatter. Empty = the active one; inbox = every project."),
     ("gray-matter", "gm-neuron", "tool"): (
         "Nome dello strumento Neuron da chiamare, per esempio status o get_context.",
         "Name of the Neuron tool to call, for example status or get_context."),

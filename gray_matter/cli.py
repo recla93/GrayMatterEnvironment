@@ -1142,6 +1142,10 @@ def build_parser() -> argparse.ArgumentParser:
     gm_nrn.add_argument("args", nargs="?", default="{}",
                         help='Optional JSON, e.g. {"topic": "coffee"} - empty = {}')
 
+    pend = sub.add_parser("pending", help="List the open pendings of a memory context")
+    pend.add_argument("context", nargs="?", default="",
+                      help="Context name, e.g. graymatter - empty = the active one; inbox = every project")
+
     gm_nrg = sub.add_parser("gm-neurag", help="Call a NeuRAG tool via Gray Matter")
     gm_nrg.add_argument("tool", help="NeuRAG tool name: knowledge_query, knowledge_status, knowledge_ingest, ...")
     gm_nrg.add_argument("args", nargs="?", default="{}",
@@ -1166,7 +1170,7 @@ COMMAND_GROUPS = {
     "reap": "maintenance", "backup": "maintenance",
     "status": "inspect", "stats": "inspect", "doctor": "inspect",
     "bridges": "inspect", "logs": "inspect", "ping": "inspect",
-    "gm-neuron": "inspect", "gm-neurag": "inspect",
+    "gm-neuron": "inspect", "gm-neurag": "inspect", "pending": "inspect",
     "config": "tuning", "cloud": "tuning", "mode": "tuning",
     "isolate": "tuning", "collaborate": "tuning", "record-env": "lifecycle",
 }
@@ -1287,6 +1291,8 @@ def main() -> None:
         cmd_knowledge(args.subcmd)
     elif args.command == "gm-neuron":
         cmd_gm_neuron(args.tool, args.args)
+    elif args.command == "pending":
+        cmd_gm_neuron("pending", json.dumps({"project": args.context}) if args.context else "{}")
     elif args.command == "gm-neurag":
         cmd_gm_neurag(args.tool, args.args)
 

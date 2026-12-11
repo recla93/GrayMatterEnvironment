@@ -1,6 +1,14 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **`gray-matter pending [context]`**: the open pendings of a memory context,
+  all of them, whenever you want, not only at a session's first message. In
+  the control center it is under Commands, with the context as its field.
+- **A handoff-only `store_turn` is a save**: the Stop hook no longer reminds
+  a turn whose only memory call wrote the handoff.
+- **SELF keeps the model across a daemon restart** (`graymatter/last_model`):
+  the calls of a turn begun before an install carried no model until the
+  next message.
 - **SELF reaches Neuron.** The memory hook reads the model of the session's
   latest answer from the transcript and the daemon passes it to Neuron with
   each call of the turn (the last model seen on a session's first message);
