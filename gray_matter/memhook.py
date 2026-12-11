@@ -143,11 +143,12 @@ def _recall(payload: dict, prompt: str, session: str) -> str:
     profile = None if not (profile_shown or ids) else not profile_shown
     # No ping first: without a daemon the connection is refused at once, and _ipc gives ''.
     # cwd: the KB pointer skips documents already on disk where the model works.
+    entries = _entries(str(payload.get("transcript_path") or ""))
+    model, self_off = session_model(entries)
     return fit(_ipc({"action": "recall", "prompt": user_text(prompt)[:300], "session": session,
                      "profile": profile, "exclude": ids, "cwd": str(payload.get("cwd") or ""),
-                     "context": chosen_context(payload),
-                     "around": previous_exchange(_entries(str(payload.get("transcript_path") or "")),
-                                                 user_text(prompt))}),
+                     "context": chosen_context(payload), "model": model, "self_off": self_off,
+                     "around": previous_exchange(entries, user_text(prompt))}),
                BUDGET + (0 if profile_shown else PROFILE_BUDGET))
 
 
@@ -240,6 +241,9 @@ def failure(payload: dict) -> str:
 ACTIONS = {"commit": re.compile(r"\bgit\b[^|;&]*\bcommit\b"),
            "push": re.compile(r"\bgit\b[^|;&]*\bpush\b")}
 ACTION_FACTS = 2
+# ...and the model's own episodes (SELF, R1): a lesson tied to the action, not to
+# the message ("chained commands before a commit", 11/12).
+ACTION_KINDS = re.compile(r"\[(fix|procedure|decision|episode)\]\s+(.+?)\s+#([0-9a-f]{8})\b")
 ACTION_BUDGET = 700
 
 
@@ -260,7 +264,7 @@ def action(payload: dict, what: str) -> str:
                  "args": {"topic": f"git {what}", "exclude": ids, **_scope(payload)}})
     # Only a fact that names the action: "git push" also draws facts that share
     # nothing but a concept (a teaser decision, live 03/12).
-    facts = [f for f in FAIL_KINDS.findall(text) if what in f[1].lower()][:ACTION_FACTS]
+    facts = [f for f in ACTION_KINDS.findall(text) if what in f[1].lower()][:ACTION_FACTS]
     if not facts:
         return ""
     body = "\n".join(f"[{k}] {t} #{i}" for k, t, i in facts)
@@ -321,6 +325,23 @@ def previous_exchange(entries: list, prompt: str = "") -> str:
     if turns and not turns[-1][1] and turns[-1][0].strip() == prompt.strip():
         turns.pop()
     return f"{turns[-1][0][-800:]}\n{turns[-1][1][-1200:]}".strip() if turns else ""
+
+
+def session_model(entries: list) -> "tuple[str, bool]":
+    """(the model of the session's latest answer, SELF switched off here): the
+    daemon passes the model to Neuron for SELF (work/design/SELF-2026-12-09.md
+    ch. 10). "" before the first answer: the daemon keeps the last one it saw.
+    Off = a self_note(off=true) call in this session."""
+    model, off = "", False
+    for e in entries:
+        if e.get("type") != "assistant" or e.get("isSidechain"):
+            continue
+        m = str((e.get("message") or {}).get("model") or "") if isinstance(e.get("message"), dict) else ""
+        if m and not m.startswith("<"):      # "<synthetic>": the host's own error entries
+            model = m
+        off = off or any(b.get("type") == "tool_use" and str(b.get("name", "")).endswith("self_note")
+                         and (b.get("input") or {}).get("off") for b in _blocks(e))
+    return model, off
 
 
 def _blocks(e: dict) -> list:

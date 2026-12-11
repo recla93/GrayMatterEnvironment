@@ -682,3 +682,25 @@ def test_a_recall_the_hook_gave_up_on_does_not_count(srv, monkeypatch):
     asyncio.run(srv._hook_recall("terzo messaggio", "cold"))
     assert seen[1] == (True, []), "the late answer neither served the profile nor showed the fact"
     assert seen[2][0] is False and "0a0b0c0d" in seen[2][1], "the on-time one did"
+
+
+def test_the_turns_model_goes_to_neuron_for_self(srv, monkeypatch):
+    """SELF: the hook's model reaches pre_turn and the gateway's calls of the
+    turn; a session's first message (no answer yet) keeps the last model; a
+    session that switched SELF off sends none."""
+    seen, fake = [], srv._call_server_async
+
+    async def spy(server, tool, args):
+        if tool == "pre_turn":
+            seen.append(args.get("_self"))
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+    monkeypatch.setattr(srv, "_LAST_SEEN_MODEL", [""])
+    monkeypatch.setattr(srv, "_LAST_HOOK_SELF", [""])
+    asyncio.run(srv._hook_recall("first message long enough", "s1", model="claude-opus-5-5"))
+    assert srv._turn_scoped("neuron", {"facts": []}, True)["_self"] == "claude-opus-5-5"
+    assert "_self" not in srv._turn_scoped("neurag", {}, False)
+    asyncio.run(srv._hook_recall("a new session's first message", "s2"))
+    asyncio.run(srv._hook_recall("switched off in this session", "s2", model="claude-opus-5-5", self_off=True))
+    assert seen == ["claude-opus-5-5", "claude-opus-5-5", None], seen
+    assert "_self" not in srv._turn_scoped("neuron", {}, False)

@@ -1,6 +1,11 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **SELF reaches Neuron.** The memory hook reads the model of the session's
+  latest answer from the transcript and the daemon passes it to Neuron with
+  each call of the turn (the last model seen on a session's first message);
+  Neuron decides whether SELF is on for it. The `git commit` / `git push` hook
+  also shows the model's own episodes that name the action.
 - **The memory block, a switchable mode (off by default).** With
   `memory-block.flag` next to the suite, the recall asks Claude Code to end the
   answer with one line `[memory]: <[facts]>`, and the Stop hook stores it: no

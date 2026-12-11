@@ -1438,12 +1438,23 @@ _SESSION_PINNED = [False]       # set by switch_context: then the gateway's choi
 # ponytail: newest message wins; two sessions in two projects typing at the
 # same moment can swap, a per-session key if MCP calls ever carry one.
 _LAST_HOOK_SCOPE: "list[str]" = [""]
+# SELF (work/design/SELF-2026-12-09.md ch. 10): the model of the newest message,
+# read by the hook from the transcript, for Neuron's `_self` ("" = SELF off in
+# that session); and the last one seen, for a session's first message (no
+# answer in its transcript yet). Same ceiling as _LAST_HOOK_SCOPE.
+_LAST_HOOK_SELF: "list[str]" = [""]
+_LAST_SEEN_MODEL: "list[str]" = [""]
 
 
 def _turn_scoped(server: str, args, pinned: bool):
     """A gateway's Neuron call arguments, with the project of the turn (the
-    hook's) unless the gateway pinned its own with switch_context."""
-    if server != "neuron" or not isinstance(args, dict) or pinned or not _LAST_HOOK_SCOPE[0]:
+    hook's) unless the gateway pinned its own with switch_context, and the
+    turn's model for SELF."""
+    if server != "neuron" or not isinstance(args, dict):
+        return args
+    if _LAST_HOOK_SELF[0] and "_self" not in args:
+        args = {**args, "_self": _LAST_HOOK_SELF[0]}
+    if pinned or not _LAST_HOOK_SCOPE[0]:
         return args
     return {**args, "_scope": _LAST_HOOK_SCOPE[0]}
 
@@ -1601,7 +1612,7 @@ async def _ctx_from_paths(session: str, cwd: str, paths: list) -> str:
 
 async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
                        exclude: "list | None" = None, cwd: str = "", context: str = "",
-                       around: str = "") -> str:
+                       around: str = "", model: str = "", self_off: bool = False) -> str:
     """ADR-014: what the UserPromptSubmit hook injects, composed in ONE IPC call.
 
     Context, KB pointer, plus the flash. The KB search needs only
@@ -1644,6 +1655,11 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
         _LAST_HOOK_SCOPE[0] = scope            # its "inbox" must not override a gateway that has one
     if scope:
         args["_scope"] = scope                 # the session's project, not the shared pointer
+    if model:
+        _LAST_SEEN_MODEL[0] = model
+    _LAST_HOOK_SELF[0] = "" if self_off else (model or _LAST_SEEN_MODEL[0])
+    if _LAST_HOOK_SELF[0]:
+        args["_self"] = _LAST_HOOK_SELF[0]     # Neuron decides whether SELF is on for it
     st = _CTX_CHECK.setdefault(session, [0, Counter(), False, time.time()]) if session else None
     if st is not None and not chosen and not st[2] and st[0] < CTX_CHECK_TURNS:
         st[0] += 1
@@ -1972,7 +1988,8 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
                         response = {"result": await _hook_recall(
                             str(msg.get("prompt") or ""), str(msg.get("session") or ""),
                             msg.get("profile"), msg.get("exclude"), str(msg.get("cwd") or ""),
-                            str(msg.get("context") or ""), str(msg.get("around") or ""))}
+                            str(msg.get("context") or ""), str(msg.get("around") or ""),
+                            str(msg.get("model") or ""), bool(msg.get("self_off")))}
                     except Exception as e:
                         response = {"error": str(e)}
                 elif action == "turn":

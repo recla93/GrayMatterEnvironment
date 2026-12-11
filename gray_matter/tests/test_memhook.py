@@ -608,3 +608,23 @@ def test_block_mode_escaped_angle_brackets_are_read_back(tmp_path, monkeypatch):
                  r'[memory]: <[{"kind": "fix", "text": "a <b> c", "concepts": ["x"]}]>'):
         assert _stop(tmp_path, USER, _say(f"ok\n\n{line}")) == "", line
     assert [m["args"]["facts"][0]["text"] for m in sent if m.get("tool") == "store_turn"] == ["a <b> c"] * 2
+
+
+# --- SELF (11/12): the model read from the transcript; its episodes before a commit
+
+def test_the_session_model_is_the_latest_real_answer_and_self_note_off_stops_it():
+    a = lambda m, *b: {"type": "assistant", "message": {"model": m, "content": list(b)}}
+    assert mh.session_model([USER]) == ("", False), "no answer yet: the daemon keeps the last model"
+    assert mh.session_model([USER, a("claude-opus-5-5"), a("<synthetic>")]) == ("claude-opus-5-5", False)
+    off = {"type": "tool_use", "name": "mcp__gray-matter__self_note", "input": {"off": True}}
+    assert mh.session_model([USER, a("claude-opus-5-5", off)]) == ("claude-opus-5-5", True)
+
+
+def test_an_episode_that_names_the_action_comes_before_a_commit(tmp_path, monkeypatch):
+    ep = ("[episode] chained commands before a git commit → the failed script did not stop "
+          "the commit → right: stop at the first error #5e1f0001")
+    monkeypatch.setattr(mh, "_ipc", lambda msg: "<recalled-memory>\n" + ep + "\n</recalled-memory>")
+    t = tmp_path / "t.jsonl"
+    t.write_text(json.dumps(USER), encoding="utf-8", newline="\n")
+    out = mh.action({"transcript_path": str(t), "tool_input": {"command": "git commit -m x"}}, "commit")
+    assert "#5e1f0001" in out
