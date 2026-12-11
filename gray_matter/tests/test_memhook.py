@@ -471,3 +471,140 @@ def test_a_long_reply_keeps_its_head_and_its_tail():
     assert out.startswith("HEAD") and out.endswith("FINAL ANSWER") and len(out) <= 16000 + 3
     short = mh.reply_text(entries[:1] + [{"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}]}}])
     assert short == "ok"
+
+
+# --- block mode (trial 11/12): the facts ride in the answer ------------------
+
+def _say(text):
+    return _assistant({"type": "text", "text": text})
+
+
+def test_block_mode_stores_the_answers_block_and_lets_the_turn_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or (
+        "facts: 1 saved — #abcd1234 fix" if m.get("tool") == "store_turn" else ""))
+    fact = '{"kind": "fix", "text": "x", "concepts": ["test"], "situation": "y"}'
+    work = (USER, _assistant(_tool("Edit", file_path="x.py")), RESULT)
+    assert _stop(tmp_path, *work, _say(f"fatto\n<memory>[{fact}]</memory>")) == ""
+    stored = [m for m in sent if m.get("tool") == "store_turn"]
+    assert len(stored) == 1 and stored[0]["args"]["facts"][0]["kind"] == "fix"
+    assert stored[0]["pin"] is False, "no context known: the daemon picks it"
+    sent.clear()
+    _stop(tmp_path, *work, _say(f"<memory>[{fact}]</memory>"), context="arbor")
+    assert [(m["args"]["_scope"], m["pin"]) for m in sent if m.get("tool") == "store_turn"] == [("arbor", True)]
+    sent.clear()
+    assert _stop(tmp_path, *work, _say("fatto <memory>[]</memory>")) == "", "[] = nothing to keep"
+    assert not [m for m in sent if m.get("tool") == "store_turn"], "an empty block stores nothing"
+
+
+def test_block_mode_reminds_on_a_missing_or_broken_block_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    monkeypatch.setattr(mh, "_ipc", lambda m: "facts: 1 saved — #abcd1234 fix")
+    work = (USER, _assistant(_tool("Edit", file_path="x.py")), RESULT)
+    assert _stop(tmp_path, *work, _say("fatto")) == mh.REMIND_BLOCK
+    assert "not JSON" in _stop(tmp_path, *work, _say("<memory>[{kind: fix}]</memory>"))
+    # the block written after our reminder is stored, and the turn never blocks twice
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "facts: 1 saved — #abcd1234 fix")
+    assert _stop(tmp_path, *work, _say("fatto"), _say('<memory>[{"kind": "fact", "text": "x"}]</memory>'),
+                 stop_hook_active=True) == ""
+    assert [m for m in sent if m.get("tool") == "store_turn"]
+    # store_turn as a tool still counts: the block is an addition, not a replacement
+    fact = _tool("mcp__gray-matter__store_turn", facts=[{"kind": "fix", "text": "x", "concepts": ["t"]}])
+    assert _stop(tmp_path, *work, _assistant(fact), SAVED) == ""
+
+
+def test_block_mode_off_or_without_a_transcript_changes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "block_mode", lambda: False)
+    work = (USER, _assistant(_tool("Edit", file_path="x.py")), RESULT, _say("<memory>[]</memory>"))
+    assert _stop(tmp_path, *work) == mh.REMIND
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    monkeypatch.setattr(mh, "_ipc", lambda m: "ricordo")
+    assert mh.recall({"prompt": "come funziona il gateway?", "transcript_path": "t"}).endswith(mh.HEAD)
+    assert mh.recall({"prompt": "come funziona il gateway?"}) == "ricordo", "OpenCode/Kimi: no transcript, no ask"
+    assert mh.recall({"prompt": "ok", "transcript_path": "t"}) == "", "an ack gets no ask"
+
+
+def test_block_mode_a_short_answer_without_a_block_is_a_forgotten_save(tmp_path, monkeypatch):
+    """Trial 11/12: 'remember I want short answers' got a 105-char reply, no block,
+    and the length rule let it through: a habit lost."""
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    monkeypatch.setattr(mh, "_ipc", lambda m: "")
+    habit = {"type": "user", "message": {"content": "ricordati che preferisco risposte brevi"}}
+    assert _stop(tmp_path, habit, _say("Va bene, da ora.")) == mh.REMIND_BLOCK
+    assert _stop(tmp_path, habit, _say("Va bene. <memory>[]</memory>")) == ""
+    ack = {"type": "user", "message": {"content": "ok"}}
+    assert _stop(tmp_path, ack, _say("Bene.")) == "", "an ack got no ask, so no reminder"
+
+
+def test_block_mode_a_prose_mention_of_the_tag_is_not_the_block(tmp_path, monkeypatch):
+    """Live 11/12: 'do you see a `<memory>` block?' before the real block made the
+    parser start at the mention and reject the block as not JSON."""
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    monkeypatch.setattr(mh, "_ipc", lambda m: "facts: 1 saved — #abcd1234 fix")
+    text = 'Vedi un blocco `<memory>`?\n<!-- <memory>[{"kind": "fix", "text": "x"}]</memory> -->'
+    assert _stop(tmp_path, USER, _say(text)) == ""
+
+
+def test_block_mode_an_empty_block_gives_its_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "")
+    for empty in ("[]", "[] none", "[] ack", "[] dup #abcd1234", " [] dup abcd1234 "):
+        assert _stop(tmp_path, USER, _say(f"ok <!-- <memory>{empty}</memory> -->")) == "", empty
+    assert not [m for m in sent if m.get("tool") == "store_turn"]
+    assert "not JSON" in _stop(tmp_path, USER, _say("<memory>[] perche' si</memory>"))
+
+
+def test_block_mode_a_down_daemon_spools_and_the_next_save_flushes(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    spool = tmp_path / "spool.jsonl"
+    monkeypatch.setattr(mh, "spool_path", lambda: spool)
+    fact = '<memory>[{"kind": "fix", "text": "x", "concepts": ["a"]}]</memory>'
+    monkeypatch.setattr(mh, "_ipc", lambda m: "")                       # daemon down
+    assert _stop(tmp_path, USER, _say(fact), context="arbor") == "", "kept on disk, no reminder"
+    assert json.loads(spool.read_text(encoding="utf-8"))["args"]["_scope"] == "arbor"
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "facts: 1 saved — #abcd1234 fix")
+    assert _stop(tmp_path, USER, _say(fact)) == ""
+    assert [m["args"].get("_scope") for m in sent if m.get("tool") == "store_turn"] == [None, "arbor"]
+    assert not spool.exists(), "flushed"
+    monkeypatch.setattr(mh, "spool_path", lambda: None)
+    monkeypatch.setattr(mh, "_ipc", lambda m: "")
+    assert "no answer" in _stop(tmp_path, USER, _say(fact)), "no spool: the model is told"
+
+
+def test_block_mode_a_reason_written_as_an_empty_fact_is_a_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "facts: 1 saved — #abcd1234 fix")
+    empty = '<memory>[{"kind": "none", "text": "", "concepts": [], "situation": ""}]</memory>'
+    assert _stop(tmp_path, USER, _say(empty)) == ""
+    known = '[memory]: <[{"kind": "ack", "text": "already recalled: the baseline", "concepts": ["a"]}]>'
+    assert _stop(tmp_path, USER, _say(f"ok\n\n{known}")) == ""
+    assert not [m for m in sent if m.get("tool") == "store_turn"]
+
+
+def test_block_mode_a_reference_definition_line_is_the_block(tmp_path, monkeypatch):
+    """11/12: the desktop app showed the HTML comment; a CommonMark link reference
+    definition is never rendered."""
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "facts: 1 saved — #abcd1234 fix")
+    line = '[memory]: <[{"kind": "fix", "text": "x -> y", "concepts": ["a"]}]>'
+    assert _stop(tmp_path, USER, _say(f"Fatto, vedi `[memory]:` sotto.\n\n{line}")) == ""
+    assert [m["args"]["facts"][0]["text"] for m in sent if m.get("tool") == "store_turn"] == ["x -> y"]
+    assert _stop(tmp_path, USER, _say("ok\n\n[memory]: <[] dup #abcd1234>")) == ""
+    assert "not JSON" in _stop(tmp_path, USER, _say("ok\n\n[memory]: <[{kind}]>"))
+
+
+def test_block_mode_escaped_angle_brackets_are_read_back(tmp_path, monkeypatch):
+    """A literal > in the text broke the hidden line live (11/12): escaped forms parse."""
+    monkeypatch.setattr(mh, "block_mode", lambda: True)
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "facts: 1 saved — #abcd1234 fix")
+    for line in (r'[memory]: <[{"kind": "fix", "text": "a \<b\> c", "concepts": ["x"]}]>',
+                 r'[memory]: <[{"kind": "fix", "text": "a <b> c", "concepts": ["x"]}]>'):
+        assert _stop(tmp_path, USER, _say(f"ok\n\n{line}")) == "", line
+    assert [m["args"]["facts"][0]["text"] for m in sent if m.get("tool") == "store_turn"] == ["a <b> c"] * 2

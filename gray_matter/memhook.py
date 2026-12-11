@@ -130,6 +130,13 @@ def recall(payload: dict) -> str:
         if session:
             _ipc({"action": "turn", "session": session, "worth": False})
         return ""
+    # Block mode (see store_block): the ask comes last, the freshest place before the answer.
+    if payload.get("transcript_path") and block_mode():
+        return "\n\n".join(x for x in (_recall(payload, prompt, session), HEAD) if x)
+    return _recall(payload, prompt, session)
+
+
+def _recall(payload: dict, prompt: str, session: str) -> str:
     profile_shown, ids = session_memory(str(payload.get("transcript_path") or ""))
     # Nothing read from the transcript (none, or a host whose format is not
     # Claude Code's): the daemon's own per-session record decides the profile.
@@ -504,14 +511,155 @@ def written_paths(entries: list) -> list:
     return paths
 
 
+# --- block mode: the facts ride in the answer, not in a tool call (trial, 11/12) --
+#
+# A store_turn call ends the model's step: its result comes back and a new step
+# re-reads the whole context (measured 11/12: 47 of 67 store_turn were the only
+# tool of their step). In block mode the recall asks, before the answer, to end
+# it with <memory>[facts]</memory>; this Stop hook stores the block. `[]` says
+# "nothing to keep", so that turn needs no reminder either. Off unless the flag
+# file exists next to the suite venv; Claude Code only (it needs the transcript).
+
+# The last opening tag before the close (a prose mention of the tag earlier made the
+# match start there, live 11/12), or a line `[memory]: <json>`: the form the head
+# line asks for. It was meant to hide as a Markdown reference definition; the Claude
+# desktop app shows it anyway, like an HTML comment (both seen by the user, 11/12).
+BLOCK = re.compile(r"<memory>((?:(?!<memory>).)*?)</memory>|^\[memory\]:[ \t]*<([^\n]*)>[ \t]*$", re.S | re.M)
+# The rules ride along: a free model saw only the schema in the first trial (11/12)
+# and wrote kind 'note', 6-12 Italian concepts and a log fact for every exchange.
+# An empty list says WHY (council 11/12, work/worker/council/SYNTHESIS-WRITE.md): a
+# silent "nothing" had hidden a user habit; dup points at a recalled fact.
+# 11/12: no Markdown trick hides the block in the Claude desktop app (HTML comment
+# and reference definition both shown), so the line stays visible. Asking for
+# store_turn in parallel with the last working call failed (11/12, 10 turns with
+# tools): 0 parallel, 5 alone, 7 extra steps; a parallel save would have to
+# guess the last tool's result. So every turn writes the line.
+HEAD = ("[memory] Save what is worth not repeating (a decision, fix, idea, the user's habit; never a "
+        "log of this exchange). End the answer with a blank line and one line [memory]: <[...]>, "
+        "a one-line JSON list (write "
+        "< and > as \\u003c and \\u003e). Each fact: "
+        '{"kind": "progress|decision|fix|fact|idea|user|habit|procedure|pending", "text": ..., '
+        '"concepts": [1-5 English nouns], "situation": "the user\'s question it answers, as they would '
+        'ask it again"}; a changed fact adds "supersedes": "#id". English. Nothing new: '
+        "[memory]: <[] none>, <[] ack>, or <[] dup #id>.")
+REMIND_BLOCK = ("[memory] Nothing saved this turn. Worth keeping (progress, decision, fix, idea, "
+                "the user's habits)? Reply with a last line [memory]: <[{kind, text, concepts, situation}]> "
+                "(one-line JSON, English), or [memory]: <[] none> / <[] ack> / <[] dup #id>, then stop.")
+EMPTY = re.compile(r"\[\]\s*(?:none|ack|dup\s*#?[0-9a-f]{8})?\s*$")
+
+
+def block_mode() -> bool:
+    from gray_matter.paths import venv_suite
+    suite = venv_suite()
+    return bool(suite) and (suite / "memory-block.flag").exists()
+
+
+def memory_block(entries: list):
+    """The last <memory> block the current turn wrote, or None."""
+    found = None
+    for e in entries:
+        if _is_user_turn(e):
+            found = None
+        elif e.get("type") == "assistant":
+            for b in _blocks(e):
+                if b.get("type") == "text":
+                    found = ([m.group(1) if m.group(1) is not None else m.group(2)
+                              for m in BLOCK.finditer(str(b.get("text") or ""))] or [found])[-1]
+    return found
+
+
+def store_block(block, payload: dict):
+    """None: no block. "": stored (or an explicit nothing). Else the error to show."""
+    if block is None:
+        return None
+    if EMPTY.match(block.strip() or "[]"):
+        return ""                    # nothing new, with its reason (read from the transcript)
+    try:
+        # A literal < or > makes the reference definition invalid and VISIBLE (live
+        # 11/12: '<one-line JSON>' in a fact's text): the model escapes them, as
+        # CommonMark's \< \> or JSON's \u003c \u003e; json reads only the second.
+        facts = json.loads(block.strip().replace("\\<", "<").replace("\\>", ">"))
+    except ValueError as e:
+        return f"not JSON ({e})"
+    facts = facts.get("facts") if isinstance(facts, dict) else facts
+    if not isinstance(facts, list) or not all(isinstance(f, dict) for f in facts):
+        return "expected a JSON list of facts"
+    # Trial 11/12: a free model wrote the reason as a fact, {"kind": "none", "text": ""},
+    # and Neuron refused it ("no usable keywords"): 3 reminders in 10 turns. An entry
+    # with no text is a reason, not a fact; so is one whose kind is a reason (run 4:
+    # {"kind": "ack", "text": "already recalled: ..."} was stored as a duplicate 'fact').
+    facts = [f for f in facts if str(f.get("text") or "").strip()
+             and str(f.get("kind") or "").strip().lower() not in ("none", "ack", "dup")]
+    if not facts:
+        return ""
+    # pin: the daemon otherwise swaps `_scope` for the LAST recall's, which may be
+    # another session's (live 11/12: a block of a 'default' session went to graymatter).
+    msg = {"action": "call", "server": "neuron", "tool": "store_turn",
+           "args": {"facts": facts, **_scope(payload)}}
+    msg["pin"] = bool(msg["args"].get("_scope"))
+    res = _ipc(msg)
+    if not res:
+        # Daemon down: kept on disk, sent after the next save that gets through.
+        return "" if _spool(msg) else "no answer from memory; call store_turn with the same facts"
+    _flush_spool()
+    return "" if _stored(res) else res[:300]
+
+
+def _stored(res: str) -> bool:
+    return bool(SAVED.search(res)) or "nothing new" in res
+
+
+def spool_path():
+    from gray_matter.paths import venv_suite
+    suite = venv_suite()
+    return suite / "memory-spool.jsonl" if suite else None
+
+
+def _spool(msg: dict) -> bool:
+    p = spool_path()
+    if not p:
+        return False
+    try:
+        with p.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        return True
+    except OSError:
+        return False
+
+
+def _flush_spool() -> None:
+    """Resend what a down daemon left. Kept: only what still gets no answer; a
+    refused block (a validation error) would be refused forever, so it goes."""
+    p = spool_path()
+    if not p or not p.exists():
+        return
+    keep = []
+    for ln in p.read_text(encoding="utf-8").splitlines():
+        try:
+            msg = json.loads(ln)
+        except ValueError:
+            continue
+        if not _ipc(msg):
+            keep.append(ln)
+    if keep:
+        p.write_text("\n".join(keep) + "\n", encoding="utf-8", newline="\n")
+    else:
+        p.unlink(missing_ok=True)
+
+
 def save(payload: dict) -> str:
     """The reason to send the model back to work once, or "" to let it stop.
     Only for a real message (not an ack or a command) whose turn did work or
     answered at length, and only the first time: `stop_hook_active` means this
     Stop already follows our own block, and a second one would loop."""
-    if payload.get("stop_hook_active"):
+    blocks = block_mode() and bool(payload.get("transcript_path"))
+    if payload.get("stop_hook_active") and not blocks:
         return ""
     entries = _entries(str(payload.get("transcript_path") or ""))
+    # The block is saved even on the Stop after our own reminder; never a second block.
+    err = store_block(memory_block(entries), payload) if blocks else None
+    if payload.get("stop_hook_active"):
+        return ""
     # No transcript (OpenCode): its plugin collects the written files itself.
     paths = written_paths(entries) or [str(p) for p in payload.get("paths") or []]
     if paths and payload.get("session_id") and not chosen_context(payload):
@@ -534,11 +682,17 @@ def save(payload: dict) -> str:
             return ""
         answer = payload.get("last_assistant_message")
         return REMIND if answer is None or len(str(answer)) >= SUBSTANTIVE_CHARS else ""
-    if wrote or not worth_recalling(prompt):
+    if wrote or err == "" or not worth_recalling(prompt):
         return ""
+    if err:
+        return f"[memory] The <memory> block was not saved: {err}. Write it again, fixed, then stop."
+    if blocks:
+        # The turn was asked for a block, and [] says "nothing": no block at all is a
+        # forgotten save at any length (trial 11/12: a user habit answered in 105 chars).
+        return REMIND_BLOCK
     if work == 0 and chars < SUBSTANTIVE_CHARS:
         return ""
-    return REMIND
+    return REMIND_BLOCK if blocks else REMIND
 
 
 def main(argv: list) -> None:

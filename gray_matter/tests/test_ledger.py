@@ -60,3 +60,17 @@ def test_a_word_from_the_users_own_message_proves_nothing():
     assert ledger.silently_used(words, "deploy_hooks.py and installer")
     assert not ledger.silently_used(words, "deploy_hooks.py and installer",
                                     prompt="why does deploy_hooks.py touch the installer?")
+
+
+def test_weekly_counts_steps_and_context_per_turn(tmp_path):
+    p = _write(tmp_path, [
+        {"type": "user", "timestamp": "2026-12-08T10:00:00Z", "message": {"role": "user", "content": "a"}},
+        _assistant("m1", [{"type": "text", "text": "x"}]),
+        _assistant("m1", [{"type": "text", "text": "same request"}]),
+        _assistant("m2", [{"type": "text", "text": "y"}]),
+        {"type": "user", "timestamp": "2026-12-15T10:00:00Z", "message": {"role": "user", "content": "b"}},
+        _assistant("m3", [{"type": "text", "text": "z"}]),
+    ])
+    weeks = ledger.weekly([ledger.analyze(p)])
+    assert [(w["week"], w["turns"], w["steps_per_turn"], w["context_per_turn"]) for w in weeks] == [
+        ("2026-12-07", 1, 2.0, 2200), ("2026-12-14", 1, 1.0, 1100)]

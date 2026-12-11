@@ -19,6 +19,12 @@ It never calls a model and never touches the memory: it only reads files.
     python gray_matter/bench/ledger.py --project GrayMatter  # name filter
     python gray_matter/bench/ledger.py --json > ledger.json
     python gray_matter/bench/ledger.py --md report.md
+    python gray_matter/bench/ledger.py --weekly --graph PATH/graph_x.db  # the scale view
+
+The weekly view is the scalability metric (user, 11/12: the bigger the graph,
+the smaller the consumption): per user turn, the requests (steps) and the
+context every request re-reads, beside the facts the graph held that week.
+A turn costs steps x context per step; most of it is cache reads.
 
 Token weights are "input-equivalent tokens" (IET), the price ratios of the
 Claude API: input 1, cache write 1.25 (5 min) or 2 (1 h), cache read 0.1,
@@ -99,6 +105,7 @@ def analyze(path: Path, common: frozenset = frozenset()) -> dict:
     written: set = set()
     silent: set = set()
     prompt = ""
+    per_turn: list = []               # [day, requests, context tokens read] per user turn
     watch: dict = {}                  # fact id -> (distinctive words, last turn to watch)
     pending_mem: dict = {}            # tool_use_id -> True for memory tools
     for ln in path.open(encoding="utf-8", errors="replace"):
@@ -119,6 +126,7 @@ def analyze(path: Path, common: frozenset = frozenset()) -> dict:
             continue
         if _is_user_turn(e):
             turns += 1
+            per_turn.append([str(e.get("timestamp", ""))[:10], 0, 0])
             prompt = _text((e.get("message") or {}).get("content")).lower()
             continue
         msg = e.get("message") if isinstance(e.get("message"), dict) else {}
@@ -138,7 +146,12 @@ def analyze(path: Path, common: frozenset = frozenset()) -> dict:
         mid = msg.get("id")
         if mid and mid not in requests:                   # one entry per content block, same usage
             requests.add(mid)
-            iet_total += _iet(msg.get("usage") or {})
+            u = msg.get("usage") or {}
+            iet_total += _iet(u)
+            if per_turn:
+                per_turn[-1][1] += 1
+                per_turn[-1][2] += sum(u.get(k) or 0 for k in (
+                    "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             events.append(("req", None))
         for b in msg.get("content") or []:
             if not isinstance(b, dict):
@@ -188,7 +201,8 @@ def analyze(path: Path, common: frozenset = frozenset()) -> dict:
             "mem_calls": mem_calls, "explore_calls": explore_calls, "other_calls": other_calls,
             "facts_shown": len(shown), "facts_used": len(used), "facts_silent": len(silent),
             "use_rate": round(len(used) / len(shown), 3) if shown else None,
-            "any_use_rate": round((len(used) + len(silent)) / len(shown), 3) if shown else None}
+            "any_use_rate": round((len(used) + len(silent)) / len(shown), 3) if shown else None,
+            "per_turn": per_turn}
 
 
 def _watch(watch: dict, body: str, turn: int, common: frozenset = frozenset()) -> None:
@@ -249,6 +263,39 @@ def collect(root: Path, project: str = "") -> list:
     return rows
 
 
+def weekly(rows: list, graph: str = "") -> list:
+    """Per week (Monday): turns, requests per turn, context per request and per
+    turn, and the facts the graph held at the end of that week (read-only)."""
+    import datetime
+    import sqlite3
+    weeks: dict = {}
+    for r in rows:
+        for day, req, ctx in r["per_turn"]:
+            if not req or not day:
+                continue
+            d = datetime.date.fromisoformat(day)
+            w = weeks.setdefault((d - datetime.timedelta(days=d.weekday())).isoformat(), [0, 0, 0])
+            w[0] += 1
+            w[1] += req
+            w[2] += ctx
+    db = sqlite3.connect(f"file:{graph}?mode=ro", uri=True) if graph else None  # never write a live graph
+    out = []
+    for wk in sorted(weeks):
+        n, req, ctx = weeks[wk]
+        end = (datetime.date.fromisoformat(wk) + datetime.timedelta(days=7)).isoformat()
+        facts = db.execute("select count(*) from facts where created_at < ?", (end,)).fetchone()[0] if db else None
+        out.append({"week": wk, "turns": n, "steps_per_turn": round(req / n, 1),
+                    "context_per_step": round(ctx / req), "context_per_turn": round(ctx / n), "facts": facts})
+    return out
+
+
+def weekly_markdown(weeks: list) -> str:
+    return ("| week | turns | steps/turn | context/step | context/turn | graph facts |\n|---|---|---|---|---|---|\n"
+            + "\n".join(f"| {w['week']} | {w['turns']} | {w['steps_per_turn']} | {w['context_per_step'] / 1e3:.0f}k | "
+                        f"{w['context_per_turn'] / 1e6:.2f}M | {'' if w['facts'] is None else w['facts']} |"
+                        for w in weeks) + "\n")
+
+
 def markdown(rows: list, tot: dict) -> str:
     head = ("| session | project | turns | requests | IET | memory IET | share | mem calls | "
             "explore calls | shown | used | silent | any use |\n"
@@ -276,8 +323,17 @@ def main(argv=None) -> int:
     ap.add_argument("--project", default="", help="substring of the project folder name")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--md", help="write a markdown report to this file")
+    ap.add_argument("--weekly", action="store_true", help="the scale view: cost per turn by week")
+    ap.add_argument("--graph", default="", help="a Neuron graph .db, for the facts column of --weekly")
     a = ap.parse_args(argv)
     rows = collect(Path(a.root), a.project)
+    if a.weekly:
+        weeks = weekly(rows, a.graph)
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(json.dumps(weeks, indent=2) if a.json else weekly_markdown(weeks))
+        return 0
+    for r in rows:
+        r.pop("per_turn")
     tot = totals(rows)
     if a.json:
         print(json.dumps({"totals": tot, "sessions": rows}, indent=2))

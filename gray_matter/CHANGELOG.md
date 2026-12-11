@@ -1,6 +1,15 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The memory block, a switchable mode (off by default).** With
+  `memory-block.flag` next to the suite, the recall asks Claude Code to end the
+  answer with one line `[memory]: <[facts]>`, and the Stop hook stores it: no
+  store_turn call alone in its own step (47 of 67 were, 11/12), about 7% of the
+  context a turn reads. An empty list carries its reason (none, ack, dup #id);
+  a fact can supersede an older one; when the daemon does not answer, the block
+  waits in a local spool. The line stays visible in the desktop app.
+- **`bench/ledger.py --weekly --graph DB`: the scale view.** Per week, the steps
+  per turn and the context each step reads, beside the facts the graph held.
 - **The gateway starts in 1 s, not 3.** Checking whether a process is alive
   no longer launches `tasklist` once per PID: it asks Windows directly. In
   OpenCode the first model call left before the memory tools were ready, and
