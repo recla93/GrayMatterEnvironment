@@ -80,6 +80,14 @@ def test_a_fact_saved_after_the_prompt_lets_the_turn_end(tmp_path):
     assert _stop(tmp_path, USER, _assistant(_tool("Bash")), RESULT, _assistant(legacy), SAVED) == ""
 
 
+def test_a_handoff_alone_is_a_save(tmp_path):
+    """2026-12-11: the server stores a handoff as a progress fact, but the hook
+    counted only `facts` and `episode`, so a handoff-only turn was reminded."""
+    hand = _tool("mcp__gray-matter__store_turn", handoff="main at abc, next: x")
+    assert _stop(tmp_path, USER, _assistant(_tool("Edit")), RESULT,
+                 _assistant(hand), SAVED) == ""
+
+
 def test_a_store_turn_that_failed_is_not_a_save(tmp_path):
     """2026-12-03: a call rejected by the schema, or timed out, counted as
     saved, so the reminder kept quiet on a turn that kept nothing."""

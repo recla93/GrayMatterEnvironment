@@ -1446,6 +1446,31 @@ _LAST_HOOK_SELF: "list[str]" = [""]
 _LAST_SEEN_MODEL: "list[str]" = [""]
 
 
+# The last model seen survives a daemon restart (2026-12-11): until the next
+# hook message both were empty, so the store_turn calls of a turn begun before
+# an install carried no `_self` and missed the per-model ledger.
+def _model_file() -> Path:
+    from gray_matter import paths as _paths
+    return _paths.gm_home() / "last_model"
+
+
+def _remember_model(model: str) -> None:
+    if model and model != _LAST_SEEN_MODEL[0]:
+        try:
+            _model_file().write_text(model, encoding="utf-8")
+        except OSError:
+            pass                                # a lost file costs one turn's `_self`, as before
+    if model:
+        _LAST_SEEN_MODEL[0] = model
+
+
+def _restore_model() -> None:
+    try:
+        _LAST_SEEN_MODEL[0] = _LAST_HOOK_SELF[0] = _model_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+
+
 def _turn_scoped(server: str, args, pinned: bool):
     """A gateway's Neuron call arguments, with the project of the turn (the
     hook's) unless the gateway pinned its own with switch_context, and the
@@ -1655,9 +1680,8 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
         _LAST_HOOK_SCOPE[0] = scope            # its "inbox" must not override a gateway that has one
     if scope:
         args["_scope"] = scope                 # the session's project, not the shared pointer
-    if model:
-        _LAST_SEEN_MODEL[0] = model
-    _LAST_HOOK_SELF[0] = "" if self_off else (model or _LAST_SEEN_MODEL[0])
+    _remember_model(model)
+    _LAST_HOOK_SELF[0] ="" if self_off else (model or _LAST_SEEN_MODEL[0])
     if _LAST_HOOK_SELF[0]:
         args["_self"] = _LAST_HOOK_SELF[0]     # Neuron decides whether SELF is on for it
     st = _CTX_CHECK.setdefault(session, [0, Counter(), False, time.time()]) if session else None
@@ -1871,6 +1895,7 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
     _ipcauth.new_key()
     _ipcauth.serve(chosen)
     write_port_file(chosen)       # i client leggono qui la porta reale
+    _restore_model()              # the hooks arrive here: SELF's model before the first one
     if chosen != GRAY_MATTER_PORT:
         print(f"gray-matter: porta preferita {GRAY_MATTER_PORT} occupata → uso {chosen}",
               file=sys.stderr)

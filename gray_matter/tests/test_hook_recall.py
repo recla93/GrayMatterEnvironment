@@ -704,3 +704,16 @@ def test_the_turns_model_goes_to_neuron_for_self(srv, monkeypatch):
     asyncio.run(srv._hook_recall("switched off in this session", "s2", model="claude-opus-5-5", self_off=True))
     assert seen == ["claude-opus-5-5", "claude-opus-5-5", None], seen
     assert "_self" not in srv._turn_scoped("neuron", {}, False)
+
+
+def test_the_last_model_survives_a_daemon_restart(srv, monkeypatch):
+    """2026-12-11: after a restart both were empty until the next hook message,
+    so a turn's store_turn calls carried no `_self`."""
+    monkeypatch.setattr(srv, "_LAST_SEEN_MODEL", [""])
+    monkeypatch.setattr(srv, "_LAST_HOOK_SELF", [""])
+    srv._model_file().parent.mkdir(parents=True, exist_ok=True)
+    asyncio.run(srv._hook_recall("a message long enough", "s1", model="claude-opus-5-5"))
+    monkeypatch.setattr(srv, "_LAST_SEEN_MODEL", [""])      # the restart
+    monkeypatch.setattr(srv, "_LAST_HOOK_SELF", [""])
+    srv._restore_model()
+    assert srv._turn_scoped("neuron", {"facts": []}, True)["_self"] == "claude-opus-5-5"

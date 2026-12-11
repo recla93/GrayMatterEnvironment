@@ -363,12 +363,13 @@ def _is_memory_tool(name: str) -> bool:
 
 
 def _wrote_fact(b: dict) -> bool:
-    """A store_turn that carries a fact: `facts` with an entry, or the legacy
-    `episode`. One with only keywords saves words, which is what ADR-015 ends."""
+    """A store_turn that carries a fact: `facts` with an entry, a `handoff` (the
+    server stores it as a progress fact), or the legacy `episode`. One with only
+    keywords saves words, which is what ADR-015 ends."""
     if b.get("type") != "tool_use" or not str(b.get("name", "")).endswith("store_turn"):
         return False
     a = b.get("input") if isinstance(b.get("input"), dict) else {}
-    return bool(a.get("facts")) or bool(str(a.get("episode") or "").strip())
+    return bool(a.get("facts")) or any(str(a.get(k) or "").strip() for k in ("handoff", "episode"))
 
 
 # The answer of a store_turn that kept at least one fact. A failed call (a
