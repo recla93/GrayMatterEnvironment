@@ -4,6 +4,11 @@
 - **`gray-matter pending [context]`**: the open pendings of a memory context,
   all of them, whenever you want, not only at a session's first message. In
   the control center it is under Commands, with the context as its field.
+- **The Stop reminder makes "nothing to keep" the normal answer.** Facts
+  saved right after the old "Worth keeping?" were reused 11% of the time,
+  unprompted ones 32% (117 vs 1016, same weeks and kinds); it now asks only
+  for what another session would reuse. The prefix stays, so
+  `bench/reminders.py` keeps counting.
 - **A handoff-only `store_turn` is a save**: the Stop hook no longer reminds
   a turn whose only memory call wrote the handoff.
 - **SELF keeps the model across a daemon restart** (`graymatter/last_model`):

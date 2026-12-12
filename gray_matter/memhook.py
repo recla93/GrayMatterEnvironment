@@ -284,9 +284,12 @@ SUBSTANTIVE_CHARS = 600   # an answer longer than this is a turn of substance
 # Shown after every substantive turn with no fact (wave 3, 04/12: 433 -> 236 chars).
 # The close asks for one line, not silence: the Claude desktop app treats an empty
 # reply as an error and asks again, a wasted turn (seen 04/12).
-REMIND = ("[memory] No fact saved this turn. Worth keeping (progress, decision, fix, idea, "
-          "the user's habits)? store_turn(facts=[{kind, text, concepts, situation}], English), then stop. "
-          "Not what git or the files already record. Nothing? Say so in one line.")
+# Nothing is the normal answer (12/12): facts saved right after the old "Worth
+# keeping?" were used 11% of the time, unprompted ones 32% (117 vs 1016, same
+# weeks and kinds). The prefix stays: bench/reminders.py counts by it.
+REMIND = ("[memory] No fact saved this turn - usually right. Keep only what another session would reuse "
+          "(a decision, a fix and its cause, a user habit): store_turn(facts=[{kind, text, concepts, situation}], "
+          "English). Not what git or the files record. Nothing to keep? Say so in one line.")
 
 
 def _entries(transcript: str) -> list:
@@ -564,8 +567,8 @@ HEAD = ("[memory] Save what is worth not repeating (a decision, fix, idea, the u
         '"concepts": [1-5 English nouns], "situation": "the user\'s question it answers, as they would '
         'ask it again"}; a changed fact adds "supersedes": "#id". English. Nothing new: '
         "[memory]: <[] none>, <[] ack>, or <[] dup #id>.")
-REMIND_BLOCK = ("[memory] Nothing saved this turn. Worth keeping (progress, decision, fix, idea, "
-                "the user's habits)? Reply with a last line [memory]: <[{kind, text, concepts, situation}]> "
+REMIND_BLOCK = ("[memory] Nothing saved this turn - usually right. Keep only what another session would "
+                "reuse (a decision, a fix and its cause, a user habit): reply with a last line [memory]: <[{kind, text, concepts, situation}]> "
                 "(one-line JSON, English), or [memory]: <[] none> / <[] ack> / <[] dup #id>, then stop.")
 EMPTY = re.compile(r"\[\]\s*(?:none|ack|dup\s*#?[0-9a-f]{8})?\s*$")
 
