@@ -720,7 +720,10 @@ def _all_tools() -> list[Tool]:
             description=(
                 "MEMORY LOOP — STEP 2 (after replying). Save what is worth not repeating "
                 "as FACTS: progress, decisions, fixes, details, ideas, and what you "
-                "learned about the user and their habits. facts=[{kind, text, concepts, situation}]: "
+                "learned about the user and their habits. Zero facts is the normal answer: keep "
+                "one only if it would change a future decision or action, or prevent a repeated "
+                "mistake. "
+                "facts=[{kind, text, concepts, situation}]: "
                 "one sentence each, with its why; concepts = 1-5 CONCEPT nouns that index "
                 "it (never verbs or filler), with the user's own word for the subject "
                 "when it differs. A fact that updates an older one passes "
@@ -2569,9 +2572,12 @@ def _outdated(g) -> frozenset:
         return hit
     concepts = {f["id"]: {g._norm(c) for c in f["concepts"]} for f in prog}
     when = {f["id"]: (f.get("created_at") or "", f["turn"] or 0) for f in prog}
+    # A measure needs two shared concepts (one if it has only one): with one, a
+    # generic concept ('recall') let unrelated measures age it (review 2026-12-12).
+    need = {f["id"]: 1 if f["kind"] == "progress" else min(2, len(concepts[f["id"]]) or 1) for f in prog}
     out = frozenset(f["id"] for f in prog
                     if sum(1 for o in prog if o["kind"] == f["kind"] and when[o["id"]] > when[f["id"]]
-                           and concepts[o["id"]] & concepts[f["id"]]) >= OUTDATED_AFTER)
+                           and len(concepts[o["id"]] & concepts[f["id"]]) >= need[f["id"]]) >= OUTDATED_AFTER)
     if len(_OUTDATED_CACHE) > 64:
         _OUTDATED_CACHE.clear()
     _OUTDATED_CACHE[key] = out

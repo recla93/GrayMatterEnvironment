@@ -1,6 +1,11 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`store_turn` asks for fewer facts.** Its description now says zero facts is the
+  normal answer: keep one only if it would change a future decision or action, or
+  prevent a repeated mistake. Measured 12/12 on the 200 judged messages: this filter
+  (useful 101 -> 115, useless 222 -> 199, 40% fewer facts) carried the gain; the new
+  kinds added nothing on top of it.
 - **Atomization, phase 1: kinds `measure`, `limit`, `surprise`** and the fact
   link `comes_from` (src is the newer fact, dst the earlier one it comes from:
   a progress from its idea, a decision from the measure that drove it). A
@@ -9,8 +14,10 @@
 - **Breaking: an unknown kind and a procedure without `evidence` are dropped
   with a note**, no longer stored as kind `fact`. The legacy `episode`
   argument is unchanged.
-- **A `measure` goes outdated like a `progress`**: 3 newer measures sharing a
-  concept. Kinds are compared within themselves.
+- **A `measure` goes outdated like a `progress`**: 3 newer measures sharing
+  two of its concepts (one, if it has only one): a single generic concept such
+  as `recall` no longer lets unrelated measures age it. Kinds are compared
+  within themselves.
 - **The arc**, computed at read time and never stored: a decision or fix whose
   `comes_from` chain reaches an idea, a progress and a measure, surprise or
   limit shows `arc: idea #a, progress #b, measure #c` in recall, and

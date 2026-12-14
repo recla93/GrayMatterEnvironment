@@ -94,3 +94,15 @@ def test_an_arc_without_a_check_is_not_shown(tmp_path, monkeypatch):
     assert "arc complete" not in out, out
     rec = call("pre_turn", {"topic": "cache"})
     assert "arc:" not in rec, rec
+
+
+def test_a_measure_is_not_aged_by_measures_sharing_one_generic_concept(tmp_path, monkeypatch):
+    g, call = _setup(tmp_path, monkeypatch)
+    _store(call, "measure", "Recall with granite on set A: 31 hits", concepts=["recall", "granite"])
+    first = _id(g, "measure")
+    for n in range(3):
+        _store(call, "measure", f"Latency on run {n}: {n} ms", concepts=["recall", "latency"])
+    assert first not in S._outdated(g)      # only 'recall' is shared
+    for n in range(3):
+        _store(call, "measure", f"Recall with granite on set B{n}: {n} hits", concepts=["recall", "granite"])
+    assert first in S._outdated(g)
