@@ -1,6 +1,11 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`store_turn` says what separates the kinds.** `decision` is a choice the user
+  made or confirmed, `idea` a proposal not confirmed yet, `fact` only how something is
+  built or works (it was the generic bin). The list of things to save, a second copy
+  of the kinds, is gone from the description. On 40 facts labelled blind, a free model
+  given the new text picks the right kind for 28 instead of 17.
 - **`store_turn` asks for fewer facts.** Its description now says zero facts is the
   normal answer: keep one only if it would change a future decision or action, or
   prevent a repeated mistake. Measured 12/12 on the 200 judged messages: this filter

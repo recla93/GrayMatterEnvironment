@@ -154,8 +154,10 @@ neuron_store_turn(facts=[
    "concepts": ["ci"]}
 ])
 ```
-Kinds: `progress`, `decision`, `fix`, `fact`, `idea`, `user`, `habit`, `procedure`
-(the steps of a task, in order, once an outcome proved them: pass `evidence`,
+Kinds: `progress` (work done), `decision` (a choice the user made or confirmed, not a
+result or a proposal), `fix` (an error and what cured it), `fact` (only how something
+is built or works), `idea` (a proposal not confirmed yet), `user`, `habit`,
+`procedure` (the steps of a task, in order, once an outcome proved them: pass `evidence`,
 or it is dropped with a note), `measure` ("<what> on <data>: <result>", one
 result per fact), `limit` ("When/If <condition>: <limit>", with `level`: `hard` or
 `soft`), `surprise` ("Expected <X>, got <Y>", plus the cause if known), `pending` (something left to do: shown first at the

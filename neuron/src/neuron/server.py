@@ -719,8 +719,7 @@ def _all_tools() -> list[Tool]:
             name="store_turn",
             description=(
                 "MEMORY LOOP — STEP 2 (after replying). Save what is worth not repeating "
-                "as FACTS: progress, decisions, fixes, details, ideas, and what you "
-                "learned about the user and their habits. Zero facts is the normal answer: keep "
+                "as FACTS. Zero facts is the normal answer: keep "
                 "one only if it would change a future decision or action, or prevent a repeated "
                 "mistake. "
                 "facts=[{kind, text, concepts, situation}]: "
@@ -749,7 +748,7 @@ def _all_tools() -> list[Tool]:
                                 # against a cached older schema) lost the whole call,
                                 # 6 times. _parse_facts drops it with a note (2026-12-12: no fallback bin).
                                 "kind": {"type": "string",
-                                         "description": "progress | decision | fix | fact | idea | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | measure (\"<what> on <data>: <result>\", one result per fact) | limit (\"When/If <condition>: <limit>\", needs `level`) | surprise (\"Expected <X>, got <Y>\", plus the cause if known) | pending (a thing left to do: shown at every session start until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first; set waits_on/due). Where the work stands goes in store_turn(handoff=...), not in a fact"},
+                                         "description": "progress (work done) | decision (a choice the user made or confirmed, not a result or a proposal) | measure (\"<what> on <data>: <result>\", one result per fact) | idea (a proposal not confirmed yet) | fix (an error and what cured it) | fact (only how something is built or works) | user (who the user is, what they want) | habit (how they work) | procedure (steps of a task, in order, proven by an outcome) | limit (\"When/If <condition>: <limit>\", needs `level`) | surprise (\"Expected <X>, got <Y>\", plus the cause if known) | pending (left to do: shown at every session start until a fact closes it with supersedes=<its id>; concept 'blocker' puts it first; set waits_on/due). Where the work stands goes in handoff, not in a fact"},
                                 "level": {"type": "string", "enum": ["hard", "soft"],
                                           "description": "Limit only, required: hard (never to be crossed; do not propose to) | soft (can be changed, with a measure first)."},
                                 "waits_on": {"type": "string",
