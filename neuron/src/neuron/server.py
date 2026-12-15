@@ -2899,8 +2899,11 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     _pend = _cap_pending(_pend, _nxt)
     _pend_more = _all_pend - len(_pend)               # said, never hidden in silence
     _seen_ids |= {f["id"] for f in _pend}
+    # Gray Matter's hook says so on a session's first message: the state above, no guess.
+    _opening = bool(arguments.get("_opening"))
     try:
-        _hits = _fact_hits(_fact_q, g_pt, FACT_RECALL_K, FACT_MIN_SCORE, FACT_DELTA,
+        _hits = [] if _opening else _fact_hits(
+                           _fact_q, g_pt, FACT_RECALL_K, FACT_MIN_SCORE, FACT_DELTA,
                            newer=True, exclude=_seen_ids,
                            cross=True,
                            unnamed=FACT_UNNAMED_PENALTY,
@@ -2920,7 +2923,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # Deja vu: a fact whose situation is this message's, on its own channel and
     # above the facts. Only one the recall did not already bring.
     _dv = None
-    if DEJAVU_MIN > 0 and _fact_q:
+    if DEJAVU_MIN > 0 and _fact_q and not _opening:
         try:
             _dv = _search.deja_vu(_fact_q, [g_pt, *(gr for _l, gr in _other_graphs(g_pt))], DEJAVU_MIN,
                                   _seen_ids | {h[0]["id"] for h in _hits},
@@ -3043,7 +3046,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # The model's own keywords count: "ollama setup" with keywords says what it is about.
     _route_words = len(re.findall(r"\w+", " ".join(
         [str(topic_pt), *(str(k) for k in (extra_kws_pt if isinstance(extra_kws_pt, list) else []))])))
-    if _cross and ctx_label != INBOX_CONTEXT and _route_words >= MIN_ROUTE_WORDS \
+    if _cross and not _opening and ctx_label != INBOX_CONTEXT and _route_words >= MIN_ROUTE_WORDS \
             and _cross[0][2] > _best_sim + _config.env_float(
             "NEURON_ROUTE_MARGIN", _gap(0.15)):
         _c, _ckw, _csim = _cross[0]

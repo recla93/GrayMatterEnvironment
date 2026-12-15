@@ -37,6 +37,16 @@ def _records(text):
     return [r for r in re.split(r" \| (?=\[|links:|nodes:|files:)", text) if r.startswith("[")]
 
 
+def test_an_opening_message_gets_the_state_and_no_recalled_fact(recall, monkeypatch):
+    """Nothing to compare the first message with (the user, 2026-12-15). Where the work stopped still comes,
+    and the next message gets the facts."""
+    facts = [("decision", "Keep the worker warm.", ""), ("progress", "Worker restarted, tests next.", "")]
+    _ids, text, out = recall(facts, 265, profile=True, _opening=True)
+    assert "last: " in out and "Worker restarted" in out and "facts: " not in out and "already seen" not in out, out
+    _ids, text, out = recall(facts, 265)
+    assert "Keep the worker warm" in text, out
+
+
 @pytest.mark.parametrize("max_tokens", [50, 100, 150, 200, 262, 400])
 def test_no_record_arrives_without_its_id(recall, max_tokens):
     _ids, text, _ = recall([("decision", "Keep the worker. " + LONG, ""), ("fix", "Lock on purge. " + LONG, ""),

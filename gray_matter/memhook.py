@@ -82,6 +82,12 @@ def fit(text: str, budget: int = BUDGET) -> str:
     return text[:end] + close if end else text[:budget - 1] + "…"
 
 
+# The id that CLOSES a fact, not one its text cites: a cited fact was not shown.
+# One rule for the exclusions, the use count and the daemon (server._note_facts):
+# three copies had drifted, and 50 of 62 sessions hid facts only cited (2026-12-15).
+SHOWN_ID = re.compile(r"#([0-9a-f]{8})(?=(?: \(\d{1,2}/\d{1,2}(?:/\d{4})?\))?\s*(?:\||$|↳|·|\]|<))", re.M)
+
+
 def session_memory(transcript: str) -> tuple[bool, list]:
     """What this hook already injected in the session, read from the transcript:
     (a profile was shown, the fact ids shown). The transcript, not the daemon,
@@ -102,7 +108,7 @@ def session_memory(transcript: str) -> tuple[bool, list]:
         for c in a.get("content") or []:
             c = str(c)
             shown = shown or "profile: [" in c
-            ids.update(re.findall(r"#([0-9a-f]{8})\b", c))
+            ids.update(SHOWN_ID.findall(c))
     return shown, sorted(ids)
 
 
@@ -435,14 +441,11 @@ WORD = re.compile(r"[\w./\-]+", re.U)
 DATE = re.compile(r"\d{1,2}/\d{1,2}(/\d{2,4})?")
 # One recalled fact: "[kind] text (concept) #id". Not the profile's user/habit:
 # always shown, so being used proves nothing about the recall.
-# The id is the one that CLOSES the fact (same rule as server._SHOWN_ID), not one
-# its text cites: the use went to the cited fact (2026-12-15).
 RECALLED_KINDS = "idea|decision|fix|fact|progress|procedure|measure|limit|surprise"
 
 
 def fact_line(kinds: str) -> "re.Pattern":
-    return re.compile(rf"\[(?:{kinds})(?: · outdated)?\]\s+(.+?)\s+#([0-9a-f]{{8}})"
-                      r"(?=(?: \(\d{1,2}/\d{1,2}(?:/\d{4})?\))?\s*(?:\||$|↳|·|\]|<))", re.M)
+    return re.compile(rf"\[(?:{kinds})(?: · outdated)?\]\s+(.+?)\s+" + SHOWN_ID.pattern, re.M)
 
 
 RECALLED = fact_line(RECALLED_KINDS)

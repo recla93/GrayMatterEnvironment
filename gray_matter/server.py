@@ -1300,7 +1300,7 @@ _FACT_ID = re.compile(r"#([0-9a-f]{8})\b")
 # CITED inside a fact's text ("the definition #37c307bc, then...") is followed
 # by anything else, and was marked shown too: on 2026-11-28 a handoff citing
 # the inbox definition hid it for the whole session, never shown.
-_SHOWN_ID = re.compile(r"#([0-9a-f]{8})(?=(?: \(\d{1,2}/\d{1,2}(?:/\d{4})?\))?(?:\s*(?:\||$|↳|·|\]|<)))", re.M)
+from gray_matter.memhook import SHOWN_ID as _SHOWN_ID  # noqa: E402
 
 
 def _note_facts(text: str, seen: set) -> None:
@@ -1654,6 +1654,10 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # The hook reads both from the transcript (memhook.session_memory); an older
     # hook sends neither, and the daemon's own per-session record stands in.
     first = (session not in _HOOK_PROFILED) if profile is None else bool(profile)
+    # A session's opening message has nothing to be compared with: it gets the state
+    # (pendings, handoff, profile) and no guess. Facts, deja vu, flash, KB pointer and
+    # the proposal of another context start with the second (the user, 2026-12-15).
+    opening = first and not (around or "").strip()
     from gray_matter.memhook import BUDGET, HOOK_WRAP, PROFILE_BUDGET, fit
     _HOOK_TURN[session] = time.time()
     t0 = time.monotonic()
@@ -1661,7 +1665,7 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     flashed.update(str(i) for i in (exclude or []))
     before = (set(shown), set(flashed))
     q = " ".join(prompt.split())[:300]
-    kb_task = asyncio.ensure_future(_kb_vector_pointer(q, shown, cwd))
+    kb_task = asyncio.ensure_future(asyncio.sleep(0, "") if opening else _kb_vector_pointer(q, shown, cwd))
     # The whole message is the topic, no extracted keywords: pre_turn searches
     # each keyword as its own key, and extract (a closed stopword list) handed
     # it `ciao`, `visto`, `dovremmo` — each one taking a context slot. Measured
@@ -1672,6 +1676,8 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     args = {"topic": q, "profile": first,      # ADR-015 D7.1: user/habit once per session
             "exclude": sorted(flashed),
             "max_tokens": (BUDGET - HOOK_WRAP) // 4}     # its room: pre_turn packs whole facts in it
+    if opening:
+        args["_opening"] = True
     if around:                                 # the previous exchange: names concepts, never embedded
         args["around"] = around[:2000]
     # The context the user chose in this session (a switch_context the hook saw)
@@ -1688,12 +1694,12 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     if _LAST_HOOK_SELF[0]:
         args["_self"] = _LAST_HOOK_SELF[0]     # Neuron decides whether SELF is on for it
     st = _CTX_CHECK.setdefault(session, [0, Counter(), False, time.time()]) if session else None
-    if st is not None and not chosen and not st[2] and st[0] < CTX_CHECK_TURNS:
+    if st is not None and not opening and not chosen and not st[2] and st[0] < CTX_CHECK_TURNS:
         st[0] += 1
         args["ctx_vote"] = True
     ctx, (flash, _c), kb = await asyncio.gather(
         _call_server_async("neuron", "pre_turn", args),
-        _maybe_flash(args["topic"], flashed, scope),
+        asyncio.sleep(0, ("", "")) if opening else _maybe_flash(args["topic"], flashed, scope),
         kb_task)
     ctx, moved = _ctx_check(session, ctx or "", scope) if session else (_CTX_VOTE.sub("", ctx or ""), "")
     if moved:
@@ -1703,7 +1709,7 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # Episodes -> knowledge: bridges matching the message, or the facts just
     # shown (a promoted fact has its `#id <-> node` bridge). Nothing when none.
     links = ""
-    if PROACTIVE_BUDGET > 0:
+    if PROACTIVE_BUDGET > 0 and not opening:
         shown_ids = " ".join(_FACT_ID.findall(ctx or ""))
         links = "".join(f"\n{b}" for b in await _bridge_blocks(f"{q} {shown_ids}", set(), 2))
     extra = kb + links + (f"\n\n{flash}" if flash else "")

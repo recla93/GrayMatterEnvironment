@@ -46,6 +46,13 @@ def srv(monkeypatch):
     return S
 
 
+@pytest.fixture
+def going(srv, monkeypatch):
+    """A session already under way: its messages have a previous exchange, so none is the opening one."""
+    real = srv._hook_recall
+    monkeypatch.setattr(srv, "_hook_recall", lambda *a, **k: real(*a, **{"around": "an earlier exchange", **k}))
+
+
 def test_the_flash_is_a_fact_once_per_session(srv):
     flashed: set = set()
     first, concept = asyncio.run(srv._maybe_flash("primo argomento", flashed))
@@ -63,6 +70,7 @@ def test_no_dormant_fact_no_flash(srv):
     assert (out, concept) == ("", "")
 
 
+@pytest.mark.usefixtures("going")
 def test_one_request_brings_context_and_flash(srv):
     out = asyncio.run(srv._hook_recall("parliamo ancora del flash di GM", "s1"))
     assert out.startswith("[neuron] CTX")
@@ -90,6 +98,7 @@ def test_recall_searches_the_message_not_the_extracted_words(srv, monkeypatch):
     assert "extract" not in srv._calls
 
 
+@pytest.mark.usefixtures("going")
 def test_each_session_has_its_own_cooldown(srv):
     a1 = asyncio.run(srv._hook_recall("primo messaggio abbastanza lungo", "s1"))
     a2 = asyncio.run(srv._hook_recall("secondo messaggio su altro tema", "s1"))
@@ -115,6 +124,7 @@ def test_a_weak_kb_match_gives_no_pointer(srv):
     assert "📚" not in out, "below the threshold the vector hit was wrong: better nothing"
 
 
+@pytest.mark.usefixtures("going")
 def test_the_pointer_skips_documents_of_the_current_project(srv):
     """A document inside the client's working directory is already on disk:
     the pointer takes the first hit outside it, with the same threshold
@@ -137,6 +147,7 @@ def test_the_pointer_skips_documents_of_the_current_project(srv):
     assert "INSTALL.md" in out, "no cwd (other clients): the first hit, as before"
 
 
+@pytest.mark.usefixtures("going")
 def test_the_same_kb_section_is_pointed_at_once_per_session(srv):
     a = asyncio.run(srv._hook_recall("come si installa con i path lunghi?", "s1"))
     b = asyncio.run(srv._hook_recall("e ancora sui path lunghi di Windows?", "s1"))
@@ -276,6 +287,16 @@ def test_the_hook_reads_what_it_injected_from_the_transcript(tmp_path):
     assert mh.session_memory(str(tmp_path / "missing.jsonl")) == (False, [])
 
 
+def test_a_fact_only_cited_is_not_excluded_from_the_session(tmp_path):
+    """50 of 62 real sessions hid facts whose id a handoff merely cited (187 facts, 2026-12-15)."""
+    from gray_matter import memhook as mh
+    text = ("last: [progress] handoff cites #22222222, then IDEAS (handoff) #33333333 (27/11/2026) | "
+            "profile: [habit] h #66666666\n</recalled-memory>")
+    p = tmp_path / "t.jsonl"
+    p.write_text(json.dumps({"attachment": {"type": "hook_additional_context", "content": [text]}}), encoding="utf-8")
+    assert mh.session_memory(str(p)) == (True, ["33333333", "66666666"])
+
+
 def test_pulse_reads_facts_like_pre_turn_and_mints_no_bridge(srv, monkeypatch):
     """ADR-016 D1/D4: pulse used get_context (names, zero facts) and minted a
     bridge from every flash that met a KB hit."""
@@ -328,6 +349,28 @@ def test_a_claude_code_gateway_leaves_the_profile_to_the_hook(srv, monkeypatch, 
         sent = _profile_spy(srv, monkeypatch)
         asyncio.run(srv.call_tool("pre_turn", {"topic": "flash"}))
         assert sent == [expect], (client, sent)
+
+
+def test_an_opening_message_brings_the_state_and_no_guess(srv, monkeypatch):
+    """The user, 2026-12-15: with nothing said yet there is nothing to compare a message with. Flash,
+    KB pointer, context vote and recalled facts wait for the second; a resumed session is not opening."""
+    seen, fake = [], srv._call_server_async
+
+    async def spy(server, tool, args):
+        seen.append((tool, args))
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+
+    def ask(session, **kw):
+        seen.clear()
+        out = asyncio.run(srv._hook_recall("how do we build the installer?", session, **kw))
+        pre = next(a for t, a in seen if t == "pre_turn")
+        return out, pre.get("_opening", False), "ctx_vote" in pre, {t for t, _a in seen}
+    out, opening, vote, tools = ask("s-open", profile=True)
+    assert opening and not vote and tools == {"pre_turn"} and out == "[neuron] CTX", (out, tools)
+    out, opening, vote, tools = ask("s-open", profile=False, around="how do we build the installer?")
+    assert not opening and vote and "Flash" in out and "knowledge_query" in tools, (out, tools)
+    assert not ask("s-resumed", profile=True, around="we were on the installer")[1]
 
 
 def test_the_first_message_has_room_for_the_profile_too(srv, monkeypatch):
@@ -451,6 +494,7 @@ def test_only_a_hook_with_a_folder_sets_the_turn_project(srv, monkeypatch):
     assert srv._LAST_HOOK_SCOPE == ["graymatter"]
 
 
+@pytest.mark.usefixtures("going")
 def test_the_flash_looks_in_the_sessions_project(srv, monkeypatch):
     """The recall had the session's project and the flash did not: Neuron read
     its global active context, and every project got graymatter's flashes
@@ -570,6 +614,7 @@ def _voting(srv, monkeypatch, votes: dict):
     return seen
 
 
+@pytest.mark.usefixtures("going")
 def test_the_ctx_check_moves_an_inbox_session_by_itself(srv, monkeypatch):
     """2026-12-02: who opens a client outside any project folder (a person who
     does not write code, a chat in the home folder) starts in the inbox; when
@@ -590,6 +635,7 @@ def test_the_ctx_check_moves_an_inbox_session_by_itself(srv, monkeypatch):
     assert [bool(a.get("ctx_vote")) for a in seen] == [True, True, False, False], "no vote once decided"
 
 
+@pytest.mark.usefixtures("going")
 def test_split_votes_ask_the_user_instead(srv, monkeypatch):
     """Low confidence: the messages point at two projects. The model asks."""
     msgs = ["primo messaggio sul layer di rischio", "secondo messaggio su qwen",
@@ -601,6 +647,7 @@ def test_split_votes_ask_the_user_instead(srv, monkeypatch):
     assert "s1" not in srv._CTX_AUTO
 
 
+@pytest.mark.usefixtures("going")
 def test_a_project_session_is_asked_never_moved(srv, monkeypatch):
     """In a project folder the folder is a strong signal: a question, no switch."""
     monkeypatch.setattr(srv, "_project_scope", lambda cwd: "graymatter" if cwd else "inbox")
@@ -611,6 +658,7 @@ def test_a_project_session_is_asked_never_moved(srv, monkeypatch):
     assert "s1" not in srv._CTX_AUTO
 
 
+@pytest.mark.usefixtures("going")
 def test_the_move_takes_the_inbox_facts_written_since_the_session_began(srv, monkeypatch):
     calls = []
     msgs = ["primo messaggio sul layer di rischio", "secondo messaggio sul rischio"]
@@ -688,6 +736,7 @@ def test_the_stop_hook_reads_only_the_files_the_last_turn_wrote():
     assert memhook.written_paths(entries) == ["D:/gme/a.py", "D:/gme/n.ipynb"]
 
 
+@pytest.mark.usefixtures("going")
 def test_the_ctx_check_stops_after_the_first_turns(srv, monkeypatch):
     monkeypatch.setattr(srv, "CTX_CHECK_TURNS", 2)
     msgs = [f"messaggio numero {i} del tutto generico" for i in range(4)]

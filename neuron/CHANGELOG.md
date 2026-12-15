@@ -1,6 +1,8 @@
 # Changelog — Neuron
 
 ## Unreleased
+- `pre_turn` takes `_opening` from Gray Matter's hook: no recalled fact and no deja vu on a
+  session's first message.
 - **`store_turn` says why nothing was saved** when every fact of a call is dropped
   (unknown kind, `limit` without `level`, `procedure` without `evidence`): it answered
   "no usable keywords".
