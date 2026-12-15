@@ -15,6 +15,10 @@ Steps, each in its own process:
   bench         neuron/bench --mode message, on recall.json and on the procedure
                 task set recall_proc.json (ADR-022), each against the newest saved result of the
                 same set: recall and full not lower, noise and off-topic not higher
+                and on recall_mock.json (8 invented projects): the same, plus precision, exact,
+                decoys shown and facts shown on quiet turns. It guards; it does not choose a
+                recall: on 2026-12-15 it preferred a ranking that lost on real messages
+  mutants       tools/mutants.py: known breakages of the recall path, each must fail a test
   replay        tools/replay.py: the newest 300 real user messages through the hook recall,
                 working tree vs HEAD, each on its own copy of the live graphs; fails only
                 on a crash or when recalls go empty, the rest is a report to read
@@ -86,8 +90,10 @@ def suite(tool: str):
 
 
 def baseline(version: int, set_name: str = "recall.json") -> "tuple[str, dict] | None":
-    for f in sorted(RESULTS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-        d = json.loads(f.read_text(encoding="utf-8"))
+    # The date written inside (`saved`) first: after a clone every file has the same mtime,
+    # and "the newest" was any of them. Results from before 2026-12-15 have no date.
+    saved = [(json.loads(p.read_text(encoding="utf-8")), p) for p in RESULTS.glob("*.json")]
+    for d, f in sorted(saved, key=lambda x: (x[0].get("saved", ""), x[1].stat().st_mtime), reverse=True):
         m = next((r for r in d.get("results", []) if r["mode"] == "message"), None)
         # results saved before 2026-11-17 name no set: they are recall.json's
         if d.get("set", "recall.json") == set_name and d.get("set_version") == version and m:
@@ -107,9 +113,11 @@ def bench(set_name: str = "recall.json"):
         if not base:
             return False, f"no saved result for {set_name} v{now['set_version']} in {RESULTS}"
         name, b = base
-        worse = [k for k in ("recall", "full") if cur[k] < b[k] - EPS]
-        worse += [k for k in ("noise", "off_topic") if cur[k] > b[k] + EPS]
-        nums = " ".join(f"{k} {cur[k]}/{b[k]}" for k in ("recall", "full", "noise", "off_topic"))
+        # The severe measures count once a saved result has them.
+        up = [k for k in ("stored", "recall", "full", "precision", "exact") if k in b]
+        down = [k for k in ("noise", "off_topic", "tempted", "quiet_facts") if k in b]
+        worse = [k for k in up if cur[k] < b[k] - EPS] + [k for k in down if cur[k] > b[k] + EPS]
+        nums = " ".join(f"{k} {cur[k]}/{b[k]}" for k in up + down)
         return not worse, (f"WORSE: {worse} | " if worse else "") + f"{nums} (now/{name})"
     return fn
 
@@ -152,6 +160,13 @@ def smoke(oc_turn: bool):
     return fn
 
 
+def mutants():
+    """tools/mutants.py: break the code on purpose, the tests must notice."""
+    p = run([sys.executable, "-X", "utf8", "tools/mutants.py"], timeout=1800)
+    lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
+    return p.returncode == 0, "; ".join(ln for ln in lines if not ln.startswith("caught"))[:400] or p.stderr[-200:]
+
+
 def standalone():
     """The CI's Standalone job: each tool from a copy outside the tree (02/12)."""
     p = run([sys.executable, "tools/standalone.py"], timeout=1800)
@@ -162,7 +177,7 @@ def standalone():
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--oc-turn", action="store_true", help="add a real OpenCode turn to the smoke")
-    ap.add_argument("--skip", default="", help="comma-separated: wheel, deps, suite, standalone, bench, replay, smoke")
+    ap.add_argument("--skip", default="", help="comma-separated: wheel, deps, suite, standalone, bench, mutants, replay, smoke")
     a = ap.parse_args(argv)
     skip = {s for s in a.skip.split(",") if s}
     sys.stdout.reconfigure(encoding="utf-8")
@@ -178,6 +193,9 @@ def main(argv=None) -> int:
     if "bench" not in skip:
         step("bench", bench())
         step("bench:procedures", bench("recall_proc.json"))   # ADR-022
+        step("bench:mock", bench("recall_mock.json"))         # 8 projects, decoys, quiet turns: a guard, not a judge
+    if "mutants" not in skip:
+        step("mutants", mutants)
     if "replay" not in skip:
         step("replay", replay)
     if "smoke" not in skip:

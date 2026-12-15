@@ -6,6 +6,8 @@
   facts, flash, KB pointer and the proposal of another context start with the second message.
 - **A fact only cited in a handoff is no longer hidden for the session** (50 of 62 real
   sessions hid some, 187 facts): one rule, `memhook.SHOWN_ID`, says what was shown.
+- `tools/mutants.py`: breaks the code on purpose and checks that a test notices; a step of
+  the gate, with the new mock bench (8 invented projects).
 - **The use counter sees every recalled fact.** `measure`, `limit`, `surprise` and
   outdated progress were never counted as shown or used; an id cited inside a fact was
   counted in place of the fact; a fact the model opened by its id now counts as used. On

@@ -21,6 +21,9 @@ What it reports, per mode:
   full      messages with every expected fact
   noise     facts shown that the message did not expect, per message
   off_topic facts shown on the off-topic messages (should be 0)
+  precision expected facts shown / facts shown
+  exact     messages with every expected fact and nothing else
+  tempted   decoys shown (sets with `tempt`: same component, another question)
   quiet     procedures shown on real messages that need none (sets with `quiet`)
   chars     answer length per message: what each recall costs in context
 
@@ -36,6 +39,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 
 _HERE = pathlib.Path(__file__).resolve().parent
 SET = _HERE / "recall.json"
@@ -54,7 +58,10 @@ os.environ["NS_GRAPHS_DIR"] = _TMP
 os.environ["NEURON_NO_DOTENV"] = "1"
 # The saved results are mpnet's: the gate compares code, not models. Granite
 # became the default on 2026-12-11; measure another model by setting it.
-os.environ.setdefault("NS_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+# A set may name its own (recall_mock.json: granite, the model in production).
+_set = next((b for a, b in zip(sys.argv, sys.argv[1:]) if a == "--set"), "") if __name__ == "__main__" else ""
+os.environ.setdefault("NS_EMBED_MODEL", (json.loads(pathlib.Path(_set).read_text(encoding="utf-8")).get("embed_model") if _set else "")
+                      or "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
 sys.path.insert(0, str(_HERE.parent / "src"))
 
 
@@ -76,10 +83,13 @@ async def _call(S, tool: str, args: dict) -> str:
     return (await S.call_tool(tool, args))[0].text
 
 
-async def _query_args(S, mode: str, text: str) -> dict:
-    q = " ".join(text.split())[:300]          # what the hook sends
+async def _query_args(S, mode: str, m: dict) -> dict:
+    q = " ".join(m["text"].split())[:300]     # what the hook sends
     if mode == "message":
-        return {"topic": q}
+        # 265: the room gray_matter's hook gives (_hook_recall); without it, 2026-12-15, a whole
+        # procedure did not fit the tool's own 800 characters and counted as lost.
+        return {"topic": q, "max_tokens": 265, **({"_scope": m["context"]} if m.get("context") else {}),
+                **({"around": m["around"][:2000]} if m.get("around") else {})}
     try:
         ex = json.loads(await _call(S, "extract", {"text": q}) or "{}")
     except (ValueError, TypeError):
@@ -129,12 +139,14 @@ async def run_mode(mode: str, data: dict) -> dict:
         await _call(S, "store_turn", {"facts": [
             {"kind": f["kind"], "text": f["text"], "concepts": f["concepts"],
              **({"evidence": f["evidence"]} if f.get("evidence") else {}),
-             **({"gist": f["gist"]} if f.get("gist") else {})}]})
+             **{k: f[k] for k in ("gist", "situation", "level") if f.get(k)}}],
+            **({"context": f["context"], "new_context": True} if f.get("context") else {})})
     g = S._g.get()
     # Habits and facts about the user go to the user graph (2026-11-26): the
     # checks below read both, and both get warm vectors.
     u = S._g.get(S.USER_CONTEXT)
     graphs = [g] if u is g else [g, u]
+    graphs += [S._g.get(c) for c in sorted({f["context"] for f in facts if f.get("context")})]   # a set of several projects
     # Past 64 new texts the recall vectors are built in a background thread, and
     # until then the vector search returns nothing. Measure a warm daemon.
     from neuron import search as _search
@@ -157,8 +169,9 @@ async def run_mode(mode: str, data: dict) -> dict:
         raise SystemExit(f"bench: stored under another kind than the set's: {wrong}")
 
     rows, found, expected, full, noise, chars, flashes = [], 0, 0, 0, 0, 0, 0
+    exact = tempted = 0
     for m in data["messages"]:
-        qa = await _query_args(S, mode, m["text"])
+        qa = await _query_args(S, mode, m)
         ans = await _call(S, "pre_turn", qa)
         got = shown(ans, facts)
         exp = set(m["expect"])
@@ -166,15 +179,17 @@ async def run_mode(mode: str, data: dict) -> dict:
         expected += len(exp)
         full += exp <= got
         noise += len(got - exp)
+        exact += exp == got
+        tempted += len(got & set(m.get("tempt", [])))
         chars += len(ans)
         fl = await _flash(S, m["text"], facts)
         flashes += bool(fl)
         rows.append({"id": m["id"], "found": sorted(got & exp), "missed": sorted(exp - got),
                      "noise": sorted(got - exp), "flash": fl,
-                     **doubt(S, g, qa, [f for f in facts if f["id"] in exp - got]), "answer": ans})
+                     **doubt(S, S._g.get(m["context"]) if m.get("context") else g, qa, [f for f in facts if f["id"] in exp - got]), "answer": ans})
     off = off_flash = 0
     for o in data["off_topic"]:
-        qa = await _query_args(S, mode, o["text"])
+        qa = await _query_args(S, mode, o)
         ans = await _call(S, "pre_turn", qa)
         got = shown(ans, facts)
         off += len(got)
@@ -185,14 +200,15 @@ async def run_mode(mode: str, data: dict) -> dict:
     # Real messages that need no procedure: the common case. A procedure shown
     # there is pure cost, and off_topic (invented messages) cannot see it.
     procs = {f["id"] for f in facts if f["kind"] == "procedure"}
-    quiet = 0
+    quiet = quiet_facts = 0
     for o in data.get("quiet", []):
-        qa = await _query_args(S, mode, o["text"])
+        qa = await _query_args(S, mode, o)
         ans = await _call(S, "pre_turn", qa)
+        quiet_facts += len(shown(ans, facts))
         got = shown(ans, facts) & procs
         quiet += len(got)
         rows.append({"id": o["id"], "found": [], "missed": [], "noise": sorted(got),
-                     "flash": "", **doubt(S, g, qa), "answer": ans})
+                     "flash": "", **doubt(S, S._g.get(o["context"]) if o.get("context") else g, qa), "answer": ans})
     n = len(data["messages"])
     on = rows[:n]
     miss = [r for r in on if r["missed"]]
@@ -203,6 +219,9 @@ async def run_mode(mode: str, data: dict) -> dict:
             "full": full, "messages": n, "noise": round(noise / n, 2),
             "off_topic": off, "chars": round(chars / n),
             "quiet": len(data.get("quiet", [])), "quiet_procs": quiet,
+            # 2026-12-15: the severe ones. exact = every expected fact and nothing else.
+            "exact": exact, "precision": round(found / (found + noise), 3) if found + noise else 1.0,
+            "tempted": tempted, "quiet_facts": quiet_facts,
             "flashes": flashes, "off_topic_flashes": off_flash,
             "doubt_auc": doubt_auc, "doubt_groups": [len(miss), len(full_rows)], "rows": rows}
 
@@ -218,13 +237,16 @@ def main() -> int:
     data = load(pathlib.Path(a.set))
     results = [asyncio.run(run_mode(m, data)) for m in (a.mode or MODES)]
     if a.json:
-        print(json.dumps({"set": pathlib.Path(a.set).name, "set_version": data["version"], "results": results},
+        print(json.dumps({"set": pathlib.Path(a.set).name, "set_version": data["version"],
+                          "saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "results": results},
                          ensure_ascii=False, indent=1))
         return 0
     for r in results:
         print(f"\n== {r['mode']}: stored {r['stored']}/{r['facts']}  "
               f"recall {r['recall']:.0%} ({r['found']}/{r['expected']})  "
               f"full {r['full']}/{r['messages']}  noise {r['noise']}/msg  "
+              f"precision {r['precision']:.0%}  exact {r['exact']}/{r['messages']}  "
+              f"tempted {r['tempted']}  quiet facts {r['quiet_facts']}/{r['quiet']}  "
               f"off_topic {r['off_topic']}  chars {r['chars']}/msg  "
               f"flash {r['flashes']}/{r['messages']} (off-topic {r['off_topic_flashes']})"
               + (f"  quiet: {r['quiet_procs']} procedures on {r['quiet']} msgs" if r["quiet"] else ""))

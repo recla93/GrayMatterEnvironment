@@ -3,6 +3,9 @@
 ## Unreleased
 - `pre_turn` takes `_opening` from Gray Matter's hook: no recalled fact and no deja vu on a
   session's first message.
+- Bench: `recall_mock.json`, 8 invented projects with decoys on the same component and quiet
+  turns; new measures `precision`, `exact`, `tempted`, `quiet_facts`. It guards against getting
+  worse; it does not choose between ways of recalling.
 - **`store_turn` says why nothing was saved** when every fact of a call is dropped
   (unknown kind, `limit` without `level`, `procedure` without `evidence`): it answered
   "no usable keywords".
