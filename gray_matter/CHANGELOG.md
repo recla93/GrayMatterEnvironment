@@ -1,6 +1,12 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The hook recall gives Neuron its real room** (about 1,060 characters instead of the
+  800 of `pre_turn`'s default), and where it must cut for the flash or the KB pointer it
+  drops whole facts, never part of one. A fact that did not fit is no longer marked as
+  shown.
+- **An id dated with its year counts as shown**: Neuron writes the year of a fact that is
+  not this year's, so from 1 January the old ones would have come back at every message.
 - **`gray-matter pending [context]`**: the open pendings of a memory context,
   all of them, whenever you want, not only at a session's first message. In
   the control center it is under Commands, with the context as its field.

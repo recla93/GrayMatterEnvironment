@@ -58,7 +58,7 @@ except ImportError:          # tests/_mockdeps' light mcp has none: a dict stand
 # ---------------------------------------------------------------------------
 
 from neuron.models import (
-    Node, Link, Graph, compute_health, fact_shown, fact_age,
+    Node, Link, Graph, compute_health, fact_shown, fact_short, fact_age, pack,
     Weight, LinkType, Domain, Sentiment, Intent,
     WEIGHT_ORDER, TANGENTIAL_EXPIRY_TURNS,
     SALIENCE_DECAY_THRESHOLD, SALIENCE_DECAY_AMOUNT,
@@ -2623,14 +2623,15 @@ def _arc_outcomes(g, fid: str) -> set:
             and g.facts[i]["status"] == "active"}
 
 
-def _fact_line(g, f, kw: str) -> str:
-    """One recalled fact, with what is linked to it (2026-11-18):
+def _fact_line(g, f, kw: str, short: bool = False) -> str:
+    """One recalled fact (`short`: in its short form, without its arc), with what is
+    linked to it (2026-11-18):
     - a correction (`disputes`) beside it with what it says: the bare id made a
       fresh model follow the disputed fact 2 times in 2, its gist 4 in 4;
     - under a procedure, its solutions: worked first, then untried (an idea),
       then the ones that failed, so a model does not retry those."""
     kind = f"{f['kind']} · outdated" if f["id"] in _outdated(g) else f["kind"]
-    line = f"[{kind}] {fact_shown(f)} ({kw}) #{f['id']}{fact_age(f)}"
+    line = f"[{kind}] {fact_short(f) if short else fact_shown(f)} ({kw}) #{f['id']}{fact_age(f)}"
     line += "".join(f" ↳#{n['id']}: {_said(n)}" for n, _k in g.linked_to(f["id"], ("disputes",), 2))
     if f["kind"] == "procedure":
         sols = g.linked_to(f["id"], ("solves", "failed_for"), 4)
@@ -2638,7 +2639,7 @@ def _fact_line(g, f, kw: str) -> str:
         for i, (s, k) in enumerate(sorted(sols, key=rank), 1):
             state = "failed" if k == "failed_for" else "untried" if s["kind"] == "idea" else "proven"
             line += f" · {i}) {'✗ ' if state == 'failed' else ''}{_said(s)} [{state} #{s['id']}]"
-    arc = _arc(g, f)
+    arc = "" if short else _arc(g, f)
     if arc:
         line += f" · arc: {arc}"
     return line
@@ -2924,18 +2925,27 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
                                   msg_dir=GRAPHS_DIR if DEJAVU_MSG_STORE else "", tau=DEJAVU_TAU)
         except Exception as _e:  # noqa: BLE001 — no embedder: no deja vu, the recall still answers
             log.warning("deja vu skipped: %s", _e)
+    # Both go in whole or short, never cut: `pack` gives them the room, and the
+    # lines of the graph below take what is left.
+    _recs: list = []
     if _dv:
         _f = _dv[0]
-        parts_pt.append(f"already seen: \"{_f['situation']}\" -> "
-                        + _fact_line(_fact_graph(_f["id"], g_pt) or g_pt, _f, "situation"))
+        _recs.append(tuple(f"already seen: \"{_f['situation']}\" -> "
+                           + _fact_line(_fact_graph(_f["id"], g_pt) or g_pt, _f, "situation", short)
+                           for short in (False, True)))
     if _hits:
         # A solution recalled with its procedure is listed under it, a correction
         # beside the fact it corrects: not twice (~150 chars each, 2026-11-18).
         _under = {s["id"] for f, _sc, _kw in _hits
                   for s, _k in (g_pt.linked_to(f["id"], ("solves", "failed_for"), 4) if f["kind"] == "procedure" else [])
                   + g_pt.linked_to(f["id"], ("disputes",), 2)}
-        parts_pt.append("facts: " + " | ".join(
-            _fact_line(g_pt, f, kw) for f, _sc, kw in _hits if f["id"] not in _under))
+        _recs += [(_fact_line(g_pt, f, kw), _fact_line(g_pt, f, kw, True))
+                  for f, _sc, kw in _hits if f["id"] not in _under]
+    _packed = pack(_recs, char_budget_pt - len("facts: "))
+    if _packed and _packed[0].startswith("already seen: "):
+        parts_pt.append(_packed.pop(0))
+    if _packed:
+        parts_pt.append("facts: " + " | ".join(_packed))
     if lks:
         parts_pt.append("links:" + "|".join(
             f"{lk.source}-[{lk.weight[0]}]->{lk.target}" for lk in lks[:6]
@@ -3069,9 +3079,11 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         notes_pt.append("(vector fallback)")
     if inh_pt:
         notes_pt.append(f"(from:{inh_pt})")
-    ctx_text_pt = " | ".join(parts_pt) if parts_pt else "no context"
-    if notes_pt:
-        ctx_text_pt += " | " + " | ".join(notes_pt)
+    # The facts are already in the budget (pack): only what follows them is cut.
+    _whole = [p for p in parts_pt if p.startswith(("already seen: ", "facts: "))]
+    _rest = " | ".join([p for p in parts_pt if p not in _whole] + notes_pt) if parts_pt else \
+        " | ".join(["no context", *notes_pt])
+    _left = char_budget_pt - sum(len(p) + 3 for p in _whole)
     # L1: expire old cache entries, then show the part of working memory this
     # turn can actually use.
     #
@@ -3096,14 +3108,18 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
         cache_str = " | ".join(
             f"{kw}({'↑' if turns < 3 else '·'})" for kw, _score, turns in cache_entries
         )
-        ctx_text_pt = f"cache: {cache_str} | {ctx_text_pt}"
+        cache_str = f"cache: {cache_str}"
+        if not _whole or len(cache_str) <= _left:
+            _whole.insert(0, cache_str)
+            _left -= len(cache_str) + 3
     # Gli avvisi stanno su riga propria e FUORI dal budget: un avviso
     # annegato in coda a 400 caratteri di riga di stato non e' un avviso —
     # `(vector fallback)` e `db=...degraded` c'erano gia' in E1 e il
     # chiamante non li ha registrati ne' come avvisi ne' come diagnosi. Il
     # budget resta quello di sempre ma si applica al contesto, che e' la
     # parte che puo' crescere.
-    ctx_out_pt = _fit(ctx_text_pt, char_budget_pt)
+    _rest = _fit(_rest, _left) if _left >= 20 else ""     # less is a stump ("| li")
+    ctx_out_pt = " | ".join([*_whole, _rest] if _rest else _whole)
     if _profile:   # its own cap, outside the context budget: never cut by it
         ctx_out_pt = "profile: " + " | ".join(
             f"[{f['kind']}] {fact_shown(f)} #{f['id']}" for f in _profile) + (

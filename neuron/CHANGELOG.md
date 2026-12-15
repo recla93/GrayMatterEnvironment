@@ -1,6 +1,14 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Recalled facts arrive whole, never cut.** `pre_turn` cut its context at
+  `max_tokens` * 4 characters, in the middle of a fact: 216 of 557 real recalls since
+  1/12 ended with a fact without its `#id`, which cannot be opened, counted or marked as
+  shown. Now the best fact goes in whole, the others at least in short form (their gist,
+  or their first 100 characters, ending in `+`) and whole while there is room; the graph
+  lines take what is left. A procedure is whole or absent, and a long first fact goes
+  short to let one in. On 246 real messages: recalls
+  with a broken fact 157 -> 0.
 - **`store_turn` says what separates the kinds.** `decision` is a choice the user
   made or confirmed, `idea` a proposal not confirmed yet, `fact` only how something is
   built or works (it was the generic bin). The list of things to save, a second copy

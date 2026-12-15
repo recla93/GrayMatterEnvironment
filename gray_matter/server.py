@@ -1294,12 +1294,13 @@ def _saved_since(session: str) -> str:
 _FACT_ID = re.compile(r"#([0-9a-f]{8})\b")
 
 
-# The id that closes a shown fact: "(concept) #id", then a date "(28/11)", a
-# "|", a line end, a linked note "↳", a procedure's solutions "·" or "]". An id
+# The id that closes a shown fact: "(concept) #id", then a date "(28/11)", with
+# its year when it is not this one, a "|", a line end, a linked note "↳", a
+# procedure's solutions "·" or "]". An id
 # CITED inside a fact's text ("the definition #37c307bc, then...") is followed
 # by anything else, and was marked shown too: on 2026-11-28 a handoff citing
 # the inbox definition hid it for the whole session, never shown.
-_SHOWN_ID = re.compile(r"#([0-9a-f]{8})(?=(?: \(\d{1,2}/\d{1,2}\))?(?:\s*(?:\||$|↳|·|\]|<)))", re.M)
+_SHOWN_ID = re.compile(r"#([0-9a-f]{8})(?=(?: \(\d{1,2}/\d{1,2}(?:/\d{4})?\))?(?:\s*(?:\||$|↳|·|\]|<)))", re.M)
 
 
 def _note_facts(text: str, seen: set) -> None:
@@ -1653,6 +1654,7 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # The hook reads both from the transcript (memhook.session_memory); an older
     # hook sends neither, and the daemon's own per-session record stands in.
     first = (session not in _HOOK_PROFILED) if profile is None else bool(profile)
+    from gray_matter.memhook import BUDGET, HOOK_WRAP, PROFILE_BUDGET, fit
     _HOOK_TURN[session] = time.time()
     t0 = time.monotonic()
     shown, flashed = _HOOK_SEEN.setdefault(session, (set(), set()))
@@ -1668,7 +1670,8 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # if the dry-run log shows recall missing concepts the message names.
     _TURN_MSG[session] = (" ".join(prompt.split())[:1200], (around or "")[-1400:])
     args = {"topic": q, "profile": first,      # ADR-015 D7.1: user/habit once per session
-            "exclude": sorted(flashed)}
+            "exclude": sorted(flashed),
+            "max_tokens": (BUDGET - HOOK_WRAP) // 4}     # its room: pre_turn packs whole facts in it
     if around:                                 # the previous exchange: names concepts, never embedded
         args["around"] = around[:2000]
     # The context the user chose in this session (a switch_context the hook saw)
@@ -1692,8 +1695,6 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
         _call_server_async("neuron", "pre_turn", args),
         _maybe_flash(args["topic"], flashed, scope),
         kb_task)
-    from gray_matter.memhook import BUDGET, PROFILE_BUDGET
-    _note_facts(ctx, flashed)
     ctx, moved = _ctx_check(session, ctx or "", scope) if session else (_CTX_VOTE.sub("", ctx or ""), "")
     if moved:
         await _ctx_move(session, moved, "message votes")
@@ -1712,7 +1713,15 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # session's first message has the profile's room on top.
     ctx, room = ctx or "", BUDGET + (PROFILE_BUDGET if first else 0) - len(extra)
     if len(ctx) > room:
-        ctx = ctx[:max(0, room - 1)].rstrip() + "…"
+        cut = fit(ctx, max(1, room))
+        if flash and cut.endswith("…") and "facts: " in ctx:
+            # A long flash left no room for even one whole fact (3 of 133 real
+            # messages): the recall answers the message, the flash can wait.
+            flashed.difference_update(_FACT_ID.findall(flash))
+            extra, room = kb + links, room + len(flash) + 2
+            cut = fit(ctx, room) if len(ctx) > room else ctx
+        ctx = cut
+    _note_facts(ctx, flashed)      # after the cut: a fact that did not fit was not shown
     # Late (workers cold, 07/12): the hook has already given up, so nothing here
     # was shown: the profile stays due and the facts and pointers may come again.
     if time.monotonic() - t0 > HOOK_DEADLINE:

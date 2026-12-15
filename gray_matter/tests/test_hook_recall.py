@@ -496,6 +496,60 @@ def test_only_the_ids_that_close_a_fact_count_as_shown():
     assert seen == {"11111111", "33333333", "44444444", "55555555", "66666666", "88888888", "99999999"}
 
 
+def test_an_id_dated_with_its_year_counts_as_shown_too():
+    """Neuron writes the year when it is not this one: from 1 January every old fact would have
+    looked never shown, and come back at each message."""
+    import gray_matter.server as S
+    seen: set = set()
+    S._note_facts("facts: [fact] a (inbox) #11111111 (27/11/2026) | [fix] b (x) #22222222 (3/1)", seen)
+    assert seen == {"11111111", "22222222"}
+
+
+def test_the_hook_gives_neuron_its_room(srv, monkeypatch):
+    """Without it pre_turn used its own 800 characters and cut 39% of the recalls inside a fact."""
+    from gray_matter import memhook
+    seen, fake = [], srv._call_server_async
+
+    async def spy(server, tool, args):
+        if tool == "pre_turn":
+            seen.append(args.get("max_tokens"))
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+    asyncio.run(srv._hook_recall("first message long enough", "s1"))
+    assert 1000 <= seen[0] * 4 <= memhook.BUDGET - 100, seen
+
+
+def test_a_long_flash_gives_way_to_the_recalled_fact(srv, monkeypatch):
+    """Live 2026-12-15: a 800-character flash left the best fact cut, without its id."""
+    async def fake(server, tool, args):
+        return ("[neuron] ctx=x turn=1\n<recalled-memory note=\"n\">\nfacts: [fix] " + "f" * 500
+                + " (wal) #0a1b2c3d\n</recalled-memory>") if tool == "pre_turn" else ""
+
+    async def long_flash(topic, seen, scope=""):
+        seen.add("11112222")
+        return "⚡ Flash: [idea] " + "i" * 800 + " (c) #11112222", None
+    monkeypatch.setattr(srv, "_call_server_async", fake)
+    monkeypatch.setattr(srv, "_maybe_flash", long_flash)
+    out = asyncio.run(srv._hook_recall("first message long enough", "s-long", profile=False))
+    assert "#0a1b2c3d" in out and out.endswith("</recalled-memory>") and "Flash" not in out, out[-80:]
+    assert srv._HOOK_SEEN["s-long"][1] == {"0a1b2c3d"}, "the flash was not shown: it may come again"
+
+
+def test_a_cut_drops_whole_facts(srv):
+    from gray_matter import memhook
+    rec = lambda n, c: f"[fact] {c * 300} (inbox) #{str(n) * 8}"
+    body = " | ".join([rec(1, "a"), rec(2, "b") + " (3/11/2026)", rec(3, "c"), rec(4, "d")])
+    text = f'[neuron] ctx=x\n<recalled-memory note="n">\nfacts: {body}\n</recalled-memory>'
+    for budget in (450, 800, 1000, 1200):
+        out = memhook.fit(text, budget)
+        assert len(out) <= budget and out.endswith("\n</recalled-memory>") and "…" not in out, (budget, out[-60:])
+        assert out.count("[fact]") == out.count(" #"), out[-80:]
+    assert memhook.fit(text, 800).count("[fact]") == 2
+    noted = text.replace("#22222222 (3/11/2026)", "#22222222 ↳#55555555: it is wrong, see this")
+    out = memhook.fit(noted, 800)          # a correction is never parted from the fact it corrects
+    assert ("#22222222" in out) == ("it is wrong, see this" in out), out[-120:]
+
+
 def _voting(srv, monkeypatch, votes: dict):
     """pre_turn answers with Neuron's ctx vote for the messages in `votes`."""
     seen = []

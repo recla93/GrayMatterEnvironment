@@ -27,6 +27,7 @@ from pathlib import Path
 # got nothing. A dead daemon is still refused at once (FAST_CONNECT).
 TIMEOUT = 4.0
 BUDGET = 1200            # injected characters, ~300 tokens
+HOOK_WRAP = 140          # of them, the header and the data tags around the facts
 PROFILE_BUDGET = 3800    # on top, once per session: the open pendings (~8 lines), user/habit facts (Neuron's cap, 2400) + the contexts line
 MIN_CHARS = 12
 ACKS = {"ok", "si", "sì", "no", "grazie", "va bene", "perfetto", "fallo", "vai", "procedi"}
@@ -63,9 +64,22 @@ def worth_recalling(prompt: str) -> bool:
     return p.lower().strip(" .!?") not in ACKS
 
 
+# Where a recall can be cut without breaking a fact: before the next "[kind] ", or
+# after an id that closes its entry (a pending has no "[kind]").
+_RECORD_END = re.compile(r" \| (?=\[[a-z]|facts: |last: |profile: )|"
+                         r"(?<=#[0-9a-f]{8}) \| |(?<=\d\)) \| ")
+
+
 def fit(text: str, budget: int = BUDGET) -> str:
+    """`text` within `budget`: whole facts are dropped from the end, none is cut
+    (2026-12-15: a cut fact loses its #id, so it cannot be opened or counted)."""
     text = text.strip()
-    return text if len(text) <= budget else text[:budget - 1] + "…"
+    if len(text) <= budget:
+        return text
+    close = "\n</recalled-memory>" if "<recalled-memory" in text else ""
+    end = max((m.start() for m in _RECORD_END.finditer(text)
+               if m.start() + len(close) <= budget), default=0)
+    return text[:end] + close if end else text[:budget - 1] + "…"
 
 
 def session_memory(transcript: str) -> tuple[bool, list]:

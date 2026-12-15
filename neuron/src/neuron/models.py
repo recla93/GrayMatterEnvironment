@@ -115,6 +115,48 @@ def fact_shown(f: dict) -> str:
     return f"{g} +"
 
 
+SHORT_MAX_CHARS = 100
+
+
+def fact_short(f: dict) -> str:
+    """The form a fact takes when there is no room for what `fact_shown` says: its
+    gist, else its first words, with the same trailing `+` (open it with #id).
+    Never a procedure: see fact_shown."""
+    shown = fact_shown(f)
+    if f.get("gist") or f.get("kind") == "procedure" or len(shown) <= SHORT_MAX_CHARS:
+        return shown
+    return shown[:SHORT_MAX_CHARS + 1].rsplit(None, 1)[0].rstrip(" ,;:-") + " +"
+
+
+def pack(records: list, room: int, sep: int = 3) -> list:
+    """The records, best first, that fit in `room` characters: each is (whole,
+    short) and none is ever cut. The best one whole, the others at least short,
+    then whole in their order while there is room; one that does not fit even
+    short is left out (2026-12-15: the context was cut at 800 characters, and 39%
+    of 557 real recalls ended inside a fact, without its #id).
+    The best one starts short too when that lets in a record that would be left
+    out: a procedure has no short form, and behind a long first fact 53 of 86
+    were lost, 36 with this."""
+    def fill(first_whole: bool) -> tuple:
+        out, left = {}, room + sep
+        for n, (whole, short) in enumerate(records):
+            form = whole if n == 0 and first_whole and len(whole) + sep <= left else short
+            if len(form) + sep <= left:
+                out[n] = form
+                left -= len(form) + sep
+        return out, left
+
+    out, left = fill(True)
+    if len(out) < len(records) and len(fill(False)[0]) > len(out):
+        out, left = fill(False)
+    for n in out:
+        more = len(records[n][0]) - len(out[n])
+        if 0 < more <= left:
+            out[n] = records[n][0]
+            left -= more
+    return list(out.values())
+
+
 # Fable's need 5 (work/history/PLAN-2026-11-16): a fact with no date reads as true today. A
 # recalled fact older than this many days shows its day after its id, unless
 # what is shown already opens with a date (about half of the live facts do).
