@@ -48,6 +48,17 @@ def test_a_limit_without_level_an_unknown_kind_and_a_bare_procedure_are_dropped(
     assert "without a valid `level`" in text and "kind 'detail': unknown" in text and "without evidence" in text, notes
 
 
+def test_a_turn_whose_facts_are_all_dropped_says_why(tmp_path, monkeypatch):
+    """It answered "no usable keywords", which the model cannot act on (2026-12-15)."""
+    g, call = _setup(tmp_path, monkeypatch)
+    for fact, why in (({"kind": "detail"}, "kind 'detail': unknown"), ({"kind": "limit"}, "without a valid `level`"),
+                      ({"kind": "procedure"}, "without evidence")):
+        out = call("store_turn", {"facts": [dict(fact, text="When the cache is full: stop", concepts=["cache"])]})
+        assert "Nothing saved" in out and why in out and "keywords" not in out, out
+    assert not g.facts and g.turn_count == 0
+    assert "no usable keywords" in call("store_turn", {"keywords": ["./x/y.py"]})      # its own case stays
+
+
 def test_comes_from_is_stored_and_measures_age_like_progress(tmp_path, monkeypatch):
     g, call = _setup(tmp_path, monkeypatch)
     _store(call, "idea", "Try a bigger cache")
@@ -93,7 +104,19 @@ def test_an_arc_without_a_check_is_not_shown(tmp_path, monkeypatch):
                                          "link": {"type": "comes_from", "to": prog}}]})
     assert "arc complete" not in out, out
     rec = call("pre_turn", {"topic": "cache"})
-    assert "arc:" not in rec, rec
+    assert "[decision] Keep the bigger cache" in rec and "arc:" not in rec, rec     # shown, not a failed call
+
+
+def test_an_arc_follows_only_active_facts_and_comes_from_links(tmp_path, monkeypatch):
+    g, call = _setup(tmp_path, monkeypatch)
+    _chain(call, g, "measure")
+    meas = _id(g, "measure")
+    _store(call, "fix", "Purge retried for thirty seconds", link={"type": "disputes", "to": meas})
+    _store(call, "decision", "Keep the bigger cache", link={"type": "comes_from", "to": meas})
+    fix, dec = g.facts[_id(g, "fix")], g.facts[_id(g, "decision")]
+    assert (fix["id"], meas, "disputes") in g.fact_links and S._arc(g, fix) == ""
+    assert "measure" in S._arc(g, dec)
+    assert g.retire_fact(meas) and S._arc(g, dec) == ""
 
 
 def test_a_measure_is_not_aged_by_measures_sharing_one_generic_concept(tmp_path, monkeypatch):

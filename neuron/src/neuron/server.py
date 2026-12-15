@@ -1642,6 +1642,9 @@ async def _tool_store_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     keywords, _cur_notes = _cur.vet_keywords(list(keywords), _existing_map)
     if not keywords:
         g.turn_count -= 1   # nothing stored, don't burn the turn counter
+        if _fact_notes and not _facts_in:      # the facts were dropped, the concepts were fine
+            return [TextContent(type="text", text="Nothing saved: " + "; ".join(_fact_notes)
+                                + ". Send the fact again, fixed.")]
         return [TextContent(type="text", text=(
             "Validation error: no usable keywords after curation."
             + _cur.curation_note(_cur_notes)
@@ -3119,6 +3122,7 @@ async def _tool_pre_turn(arguments: dict, ctx: str, g) -> list[TextContent]:
     # budget resta quello di sempre ma si applica al contesto, che e' la
     # parte che puo' crescere.
     _rest = _fit(_rest, _left) if _left >= 20 else ""     # less is a stump ("| li")
+    _rest = re.sub(r"(^| \| )\([^)]*$", "", _rest)          # nor half a note ("| (vector")
     ctx_out_pt = " | ".join([*_whole, _rest] if _rest else _whole)
     if _profile:   # its own cap, outside the context budget: never cut by it
         ctx_out_pt = "profile: " + " | ".join(

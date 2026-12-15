@@ -435,7 +435,18 @@ WORD = re.compile(r"[\w./\-]+", re.U)
 DATE = re.compile(r"\d{1,2}/\d{1,2}(/\d{2,4})?")
 # One recalled fact: "[kind] text (concept) #id". Not the profile's user/habit:
 # always shown, so being used proves nothing about the recall.
-RECALLED = re.compile(r"\[(?:idea|decision|fix|fact|progress|procedure)\]\s+(.+?)\s+#([0-9a-f]{8})\b")
+# The id is the one that CLOSES the fact (same rule as server._SHOWN_ID), not one
+# its text cites: the use went to the cited fact (2026-12-15).
+RECALLED_KINDS = "idea|decision|fix|fact|progress|procedure|measure|limit|surprise"
+
+
+def fact_line(kinds: str) -> "re.Pattern":
+    return re.compile(rf"\[(?:{kinds})(?: · outdated)?\]\s+(.+?)\s+#([0-9a-f]{{8}})"
+                      r"(?=(?: \(\d{1,2}/\d{1,2}(?:/\d{4})?\))?\s*(?:\||$|↳|·|\]|<))", re.M)
+
+
+RECALLED = fact_line(RECALLED_KINDS)
+OPEN_IDS = re.compile(r"[\s,;|]*(?:#[0-9a-f]{8}[\s,;|]*)+")      # a pre_turn topic that is nothing but ids
 
 
 def distinctive(text: str) -> set:
@@ -466,11 +477,22 @@ def silently_used(fact_words: set, said: str, prompt: str = "") -> bool:
 GIST = re.compile(r"\+ \([^()]*\)$")     # "<gist> + (concept)": a fact shown in its short form
 
 
+def opened_ids(call: dict) -> set:
+    """The facts a pre_turn("#id #id") call opened; a question that cites an id opens none."""
+    inp = call.get("input") if isinstance(call.get("input"), dict) else {}
+    topic = str(inp.get("topic") or "")
+    if not str(call.get("name") or "").endswith("pre_turn") or not OPEN_IDS.fullmatch(topic):
+        return set()
+    return set(re.findall(r"#([0-9a-f]{8})", topic))
+
+
 def used_facts(entries: list, full=None) -> tuple:
     """(shown, used): the ids of the facts recalled for the last user message,
     and of those its turn used:
     what the model wrote and passed to its tools, memory tools excluded (a
-    store_turn restating a fact is the self-confirmation this replaces).
+    store_turn restating a fact is the self-confirmation this replaces). A fact
+    the model opened by its id counts as used, shown now or earlier: it asked for
+    the whole text (2026-12-15).
 
     `full(ids)`: the text of facts shown as a gist, as "[kind] text #id" lines.
     A gist holds too few distinctive words to ever match: of 14 gists shown in
@@ -481,14 +503,14 @@ def used_facts(entries: list, full=None) -> tuple:
     model had it without the memory (project vocabulary, the files it is
     working on). On the real sessions of 2026-11-16 the rule without this
     reported 38% of the shown facts, against the ledger's 21%."""
-    prompt, shown, said, before = "", {}, [], []
+    prompt, shown, said, before, opened = "", {}, [], [], set()
     for e in entries:
         if _is_user_turn(e):
             c = (e.get("message") or {}).get("content")
             before += [prompt, *said]
             prompt = c if isinstance(c, str) else " ".join(
                 b.get("text", "") for b in _blocks(e) if b.get("type") == "text")
-            shown, said = {}, []
+            shown, said, opened = {}, [], set()
         elif e.get("type") == "attachment":
             a = e.get("attachment") if isinstance(e.get("attachment"), dict) else {}
             if a.get("type") == "hook_additional_context":
@@ -500,12 +522,14 @@ def used_facts(entries: list, full=None) -> tuple:
                     said.append(str(b.get("text") or ""))
                 elif b.get("type") == "tool_use" and not _is_memory_tool(str(b.get("name", ""))):
                     said.append(json.dumps(b.get("input"), ensure_ascii=False))
+                elif b.get("type") == "tool_use":
+                    opened |= opened_ids(b)
     gists = sorted(fid for fid, text in shown.items() if GIST.search(text))
     if gists and full:
         shown.update({fid: text for text, fid in RECALLED.findall(full(gists) or "") if fid in shown})
     low, known = " ".join(said).lower(), " ".join([prompt, *before]).lower()
-    return sorted(shown), sorted(
-        fid for fid, text in shown.items() if silently_used(distinctive(text), low, known))
+    return sorted(shown), sorted(opened | {
+        fid for fid, text in shown.items() if silently_used(distinctive(text), low, known)})
 
 
 def reply_text(entries: list, limit: int = 16000) -> str:
@@ -709,7 +733,7 @@ def save(payload: dict) -> str:
     shown, used = used_facts(entries, lambda ids: _ipc({
         "action": "call", "server": "neuron", "tool": "pre_turn",
         "args": {"topic": " ".join("#" + i for i in ids), **_scope(payload)}}))
-    if shown:     # best-effort like the recall: no daemon, no signal
+    if shown or used:     # best-effort like the recall: no daemon, no signal
         _ipc({"action": "call", "server": "neuron", "tool": "confirm",
               "session": str(payload.get("session_id") or ""),   # the daemon logs the turn's shown and used facts
               "args": {"facts": used, "shown": shown, "reply": reply_text(entries), **_scope(payload)}})

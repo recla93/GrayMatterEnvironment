@@ -1,6 +1,11 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **The use counter sees every recalled fact.** `measure`, `limit`, `surprise` and
+  outdated progress were never counted as shown or used; an id cited inside a fact was
+  counted in place of the fact; a fact the model opened by its id now counts as used. On
+  the real turns since 1/12: used 83 -> 107. Use rates before and after are not
+  comparable.
 - **The hook recall gives Neuron its real room** (about 1,060 characters instead of the
   800 of `pre_turn`'s default), and where it must cut for the flash or the KB pointer it
   drops whole facts, never part of one. A fact that did not fit is no longer marked as

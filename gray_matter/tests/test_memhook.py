@@ -390,6 +390,34 @@ def test_a_fact_shown_as_a_gist_is_judged_on_its_full_text(tmp_path, monkeypatch
                                "reply": "deploy_hooks.py sits under claude_pzs8"}
 
 
+def test_every_recalled_kind_is_counted_outdated_ones_too():
+    """Until 2026-12-15 a measure, a limit, a surprise and an outdated progress were never counted as shown."""
+    kinds = ["idea", "decision", "fix", "fact", "progress", "progress · outdated", "procedure",
+             "measure", "measure · outdated", "limit", "surprise"]
+    line = " | ".join(f"[{k}] deploy_{n}.py under claude_{n} (installer) #{n:08x} (3/11)" for n, k in enumerate(kinds))
+    shown, used = mh.used_facts([USER, _recalled(f"facts: {line}\n</recalled-memory>"), _say("deploy_7.py is in claude_7")])
+    assert shown == [f"{n:08x}" for n in range(len(kinds))] and used == ["00000007"]
+
+
+def test_an_id_cited_in_a_fact_is_not_the_fact_shown():
+    recall = _recalled("facts: [progress] the handoff_note.md cites #22222222, then claude_pzs8 (handoff) #33333333 (27/11/2026)"
+                       " | [fix] b_file.py (x) #44444444 ↳#55555555: wrong")
+    assert mh.used_facts([USER, recall, _say("see handoff_note.md and claude_pzs8")]) == (["33333333", "44444444"], ["33333333"])
+
+
+def test_a_fact_opened_by_its_id_counts_as_used(tmp_path, monkeypatch):
+    """The model asked for the whole text: shown now, or in an earlier message."""
+    opened = _tool("mcp__gray-matter__pre_turn", topic="#aaaaaaaa, #cccccccc")
+    asked = _tool("mcp__gray-matter__pre_turn", topic="why did we drop #bbbbbbbb?")
+    recall = _recalled("facts: [fix] hook copy path + (installer) #aaaaaaaa | [idea] another one (x) #bbbbbbbb")
+    assert mh.used_facts([USER, recall, _assistant(opened), RESULT, _assistant(asked)]) == (
+        ["aaaaaaaa", "bbbbbbbb"], ["aaaaaaaa", "cccccccc"])
+    sent = []
+    monkeypatch.setattr(mh, "_ipc", lambda msg: sent.append(msg) or "")
+    _stop(tmp_path, USER, _assistant(opened), RESULT, _say("done"))
+    assert [m["args"]["facts"] for m in sent if m.get("tool") == "confirm"] == [["aaaaaaaa", "cccccccc"]], sent
+
+
 def test_the_chosen_context_is_the_latest_switch_in_the_transcript(tmp_path):
     """Claude Code: the hook payload has no context, the transcript has the
     switch_context call; the latest that happened wins (a refused one does not

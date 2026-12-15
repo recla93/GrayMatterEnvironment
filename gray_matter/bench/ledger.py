@@ -44,8 +44,6 @@ W_IN, W_CW5, W_CW1H, W_CR, W_OUT = 1.0, 1.25, 2.0, 0.1, 5.0
 CHARS_PER_TOKEN = 4
 FACT_ID = re.compile(r"#([0-9a-f]{8})\b")
 MEMORY_MARKERS = ("[neuron]", "[NEURON]", "[NEURAG]", "<recalled-memory", "Gray-Matter", "📚 KB")
-# One line of memory shown to the model: "[kind] text (concepts) #id".
-FACT_LINE = re.compile(r"\[(?:idea|decision|fix|fact|progress|user|habit|procedure|detail)\]\s+(.+?)\s+#([0-9a-f]{8})\b")
 SILENT_WINDOW = 1          # turns after the one that showed the fact
 EXPLORE = {"Read", "Grep", "Glob", "WebFetch", "WebSearch", "Agent", "Task", "LS", "Bash", "PowerShell"}
 
@@ -71,6 +69,8 @@ _spec = _ilu.spec_from_file_location("gm_memhook", Path(__file__).resolve().pare
 _memhook = _ilu.module_from_spec(_spec)
 _spec.loader.exec_module(_memhook)
 distinctive, silently_used = _memhook.distinctive, _memhook.silently_used
+# One line of memory shown to the model: "[kind] text (concepts) #id".
+FACT_LINE = _memhook.fact_line(_memhook.RECALLED_KINDS + "|user|habit|detail")
 
 
 def _is_user_turn(e: dict) -> bool:
@@ -175,6 +175,7 @@ def analyze(path: Path, common: frozenset = frozenset()) -> dict:
                 mem_calls += 1
                 pending_mem[b.get("id")] = True
                 events.append(("inj", len(json.dumps(inp, ensure_ascii=False)) / CHARS_PER_TOKEN))
+                used |= _memhook.opened_ids(b)
                 if name.endswith("confirm"):
                     used.update(str(x).lstrip("#") for x in inp.get("facts") or [])
                 for f in inp.get("facts") or []:

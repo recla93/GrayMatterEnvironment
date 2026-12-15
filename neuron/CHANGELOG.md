@@ -1,6 +1,9 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`store_turn` says why nothing was saved** when every fact of a call is dropped
+  (unknown kind, `limit` without `level`, `procedure` without `evidence`): it answered
+  "no usable keywords".
 - **Recalled facts arrive whole, never cut.** `pre_turn` cut its context at
   `max_tokens` * 4 characters, in the middle of a fact: 216 of 557 real recalls since
   1/12 ended with a fact without its `#id`, which cannot be opened, counted or marked as
