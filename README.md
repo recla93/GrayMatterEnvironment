@@ -91,9 +91,8 @@ GUI** shortcut on the Desktop.
 | **Linux** | `sh gray_matter/install.sh` from a terminal |
 
 Start from `gray_matter/` to get the whole suite: its installer picks up
-`neuron/` and `neurag/` sitting next to it and installs all three into one venv.
-If either is missing it says so and installs the gateway alone — Gray Matter
-runs fine on its own, just with that half of the memory absent.
+`neuron/` sitting next to it and installs both into one venv. NeuRAG is paused:
+it is left out unless you set `GM_WITH_NEURAG=1`.
 
 No Python? The installer bootstraps it (winget on Windows, brew/apt on Linux/macOS).
 Pre-built `pyturso` wheels are bundled — no C/Rust compiler needed.
@@ -106,9 +105,9 @@ Each project is also a standalone repo with the same installer:
 |---|---|---|
 | **gray_matter** | `install.cmd` / `install.command` | GM + Neuron; NeuRAG, the add-on for project documents, with `GM_WITH_NEURAG=1` |
 | **neuron** | `install.cmd` / `install.command` | Mode selector → Full suite or Solo Neuron |
-| **neurag** | `install.cmd` / `install.command` | Mode selector → Full suite or Solo NeuRAG |
+| **neurag** | — | Paused: its installer stops with a notice unless `GM_WITH_NEURAG=1` |
 
-Neuron and NeuRAG bootstrap Gray Matter themselves when it isn't already there,
+Neuron bootstraps Gray Matter itself when it isn't already there,
 so the gateway is never the piece you have to remember to install. Every path:
 Python bootstrapped if missing, **mode selector** (Enter = Full suite), one
 shared venv, gateway registered, hooks deployed.
@@ -119,8 +118,8 @@ shared venv, gateway registered, hooks deployed.
 git clone https://github.com/recla93/GrayMatterEnvironment.git
 cd GrayMatterEnvironment
 
-# Install all three:
-pip install -e gray_matter -e neuron -e neurag
+# Gray Matter + Neuron:
+pip install -e gray_matter -e neuron
 
 # Or individually:
 pip install -e neuron -e neuron"[dev]"          # Neuron only
@@ -145,32 +144,27 @@ gray-matter stats     # cache hit rate, flashes, bridges, latency
 │                        Your AI Client                               │
 │  (Claude Desktop, Cursor, OpenCode, Gemini CLI, Windsurf, etc.)    │
 │                                                                     │
-│  Calls: gray_matter_pulse(topic)                                    │
-│  Or:    neuron_store_turn / knowledge_query / etc. (pass-through)   │
+│  Sees:  pre_turn · store_turn · switch_context                      │
+│  Hooks: recall before each message, save check after each reply     │
 └─────────────────────────────┬───────────────────────────────────────┘
                               │ stdio / HTTP
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    Gray Matter (Gateway)                             │
 │                                                                     │
-│  gray_matter_pulse(topic):                                          │
-│    1. Check context cache (TTL + LRU)                               │
-│    2. Call Neuron get_context (memory) + NeuRAG knowledge_query     │
-│    3. Merge + inject context                                        │
-│    4. Optionally trigger semantic flash (lateral associations)      │
-│    5. Persist bridge (Neuron ↔ NeuRAG connections)                 │
-│                                                                     │
-│  Also: pass-through for all Neuron + NeuRAG tools                   │
+│  Passes the calls to Neuron's worker, which stays warm              │
+│  Explicit use (GM_TOOLS=all): gray_matter_pulse joins memory,       │
+│  knowledge, bridges and flashes in one call                         │
 └───────────────┬─────────────────────────────┬───────────────────────┘
                 │ managed worker              │ managed worker
                 ▼                             ▼
 ┌───────────────────────┐       ┌───────────────────────────────────┐
-│       Neuron          │       │           NeuRAG                  │
+│       Neuron          │       │           NeuRAG (paused)         │
 │                       │       │                                   │
-│  Episodic memory:     │       │  Knowledge base:                  │
+│  Memory of facts:     │       │  Knowledge base:                  │
 │  • 384-dim vectors    │       │  • Hierarchical nodes             │
-│  • Salience + decay   │◄─────►│  • AST-aware chunking             │
-│  • Hebbian bridges    │       │  • Auto-ingest pipeline           │
+│  • Typed facts        │◄─────►│  • AST-aware chunking             │
+│  • Concept graph      │       │  • Auto-ingest pipeline           │
 │  • Semantic flashes   │       │  • Turso auto-provision           │
 │                       │       │  • Cross-linking                  │
 └───────────────────────┘       └───────────────────────────────────┘
@@ -192,10 +186,10 @@ gray-matter stats     # cache hit rate, flashes, bridges, latency
 - **One-click install** — no Python knowledge required
 - **Gray Matter GUI** — wizard, Install/Repair, Test, Preferences, Turso, Folders
 - **Persistent memory** — your AI remembers across conversations
-- **Zero config** — Turso database auto-provisioned, defaults tuned for speed
+- **Nothing to configure** — a local database in one folder; the cloud is optional
 
 ### For developers
-- **Modular architecture** — use one, two, or all three components
+- **Modular architecture** — Neuron alone, or behind the gateway
 - **MCP protocol** — standard interface for AI clients
 - **Rich CLI** — 25+ commands for management, diagnostics, and repair
 - **Self-checks** — deterministic tests without model downloads
@@ -211,15 +205,15 @@ Neuron is the **living memory** of the system. It tracks what you discuss, build
 a semantic graph, and injects the most relevant connections before each response.
 
 - **384-dim vector embeddings** (FastEmbed/BERT) for semantic search
-- **Salience + trust** — frequent, trusted concepts surface more often
-- **Decay** — forgotten topics fade naturally
+- **Typed facts** — recalled by meaning and by the concepts a message names; a newer fact replaces an older one
+- **Salience, trust, decay** — for the concepts of the graph, not for the facts
+- **Measured** — [benchmarks and their limits](neuron/README.md#-benchmarks), vector search alone included
 - **Semantic flashes** — lateral associations that simulate analogical thinking
-- **Hebbian bridges** — connections that strengthen when used together
-- **Shared embeddings** with NeuRAG for cross-store bridges
+- **Hebbian links** — connections that strengthen when used together
 
 ### [NeuRAG](neurag/) — Knowledge Base
 
-NeuRAG is the **permanent vault**. Unlike Neuron, facts never decay — it's a
+**Paused since 2026-12-02**, not installed by default. NeuRAG is the **permanent vault**. Unlike Neuron, facts never decay — it's a
 reference library, not a living memory.
 
 - **Hierarchical structure** — godnode → fundamental → specialization → chunks
@@ -255,7 +249,7 @@ it manages Neuron and NeuRAG as internal workers.
 ### User docs
 | Where | What's in it |
 |---|---|
-| **[GuidedUse.md](GuidedUse.md)** | **Start here after installing.** "Wow, I've got a brain: now what?" — the first half hour: what you have, memory vs knowledge, feeding it, teaching it, and what it deliberately will not do |
+| **[GuidedUse.md](GuidedUse.md)** | **Start here after installing.** "Wow, I've got a brain: now what?" — the first half hour: when the memory helps and when it does not, how to check it, how to correct it |
 | **[docs/](docs/)** | Getting started, CLI, tools, configuration, data, troubleshooting |
 
 ### Working material
@@ -301,11 +295,11 @@ python gray_matter/selfcheck.py      # Gray Matter deterministics
 3. Merge into `main`. `mirror.yml` splits the tree and fast-forwards the three
    public repos.
 4. Release by tagging **here**, with the prefix matching the subtree folder
-   name: `neuron-v6.10.0`, `neurag-v1.8.0`, `gray_matter-v1.8.0`. A bare `v*`
+   name: `neuron-v7.1.0`, `neurag-v1.9.3`, `gray_matter-v1.12.0`. A bare `v*`
    would fire all three at once, and a prefix that is not the folder name is
    how a tag gets published and never mirrored — `release-gm.yml` once fired on
    `gm-v*` while the mirror looked for `gray_matter-v*`. The mirror renames the
-   tag on the way out, so `neuron-v6.10.0` lands on Neuron as `v6.10.0`, and
+   tag on the way out, so `neuron-v7.1.0` lands on Neuron as `v7.1.0`, and
    then publishes the same Release there (wheels attached, notes generated
    from the mirror's history) — the tag alone left that repo's Releases page
    frozen on the last hand-made release while the tags moved on.
@@ -322,31 +316,7 @@ the local way to run what `standalone.yml` runs, without building a clean venv.
 
 ## Environment variables
 
-### Neuron
-| Env var | Default | What it controls |
-|---|---|---|
-| `TURSO_DATABASE_URL` | (empty) | Remote Turso DB URL — enables cloud storage |
-| `TURSO_AUTH_TOKEN` | (empty) | Remote Turso auth token |
-| `NEURON_NO_DOTENV` | `"0"` | If `"1"`, skip `.env` loading |
-| `NS_GRAPHS_DIR` | (user home) | Graph storage directory |
-
-### NeuRAG
-| Env var | Default | What it controls |
-|---|---|---|
-| `NEURAG_EMBEDDER` | `"auto"` | Embedder: `auto` / `fastembed` / `null` |
-| `NEURAG_EMBED_MODEL` | `"paraphrase-multilingual-MiniLM-L12-v2"` | FastEmbed model (384-dim) |
-| `NEURAG_TURSO_DATABASE_URL` | (empty) | Separate Turso DB for NeuRAG |
-| `NEURAG_TURSO_AUTH_TOKEN` | (empty) | NeuRAG Turso auth token |
-| `NEURAG_REQUIRE_TURSO` | `"1"` | If `"0"`, skip auto-install of pyturso |
-
-### Gray Matter
-| Env var | Default | What it controls |
-|---|---|---|
-| `GM_FLASH_RATE` | `0.15` | Semantic flash probability per turn |
-| `GM_CACHE_TTL` | `3600` | Context cache TTL in seconds |
-| `GM_CACHE_MAX` | `128` | Maximum cached entries |
-| `GM_PREWARM` | `"1"` | Pre-warm models on startup |
-| `GM_DAEMON_PORT` | `9876` | Daemon listener port |
+Nothing has to be set. The full list, with defaults: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ---
 
@@ -354,8 +324,10 @@ the local way to run what `standalone.yml` runs, without building a clean venv.
 
 PolyForm Noncommercial License 1.0.0 **or** PolyForm Internal Use License 1.0.0, at
 your choice. Noncommercial covers personal, educational and noncommercial use;
-Internal Use covers your company's internal business operations. Neither covers
-redistribution or products built on the suite: those need a separate license.
+Internal Use covers your company's internal business operations. Under Noncommercial
+you may also share copies and changes, for noncommercial purposes; Internal Use does
+not allow distribution. Neither covers commercial products built on the suite: those
+need a separate license.
 
 See individual project `LICENSE` files for details.
 

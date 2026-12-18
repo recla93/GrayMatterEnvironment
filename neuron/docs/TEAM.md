@@ -51,8 +51,8 @@ without colliding. You have two natural styles:
 - **Separate contexts** (e.g. `backend`, `frontend`) → each area keeps its own graph, still in
   the same shared DB, with cross-context inheritance from `default`.
 
-> Note: the `neuron_auto` pipeline can **switch context automatically** when it detects a
-> different domain. That's fine — the `context` column keeps those contexts from colliding on
+> Note: a save can land in another context: `store_turn(context=...)`, `switch_context`, or the
+> project the client works in. That's fine — the `context` column keeps those contexts from colliding on
 > the shared DB — but it means "one context only" is a convention, not something the system
 > enforces. Agree on the convention as a team.
 

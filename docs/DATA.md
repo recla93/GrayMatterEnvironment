@@ -192,7 +192,7 @@ A backup is a plain, self-contained SQLite file (WAL folded in):
 
 ### Storage location
 
-`<suite>/graymatter/` (override with `GM_HOME`).
+`<suite>/graymatter/` (`GM_HOME` moves the whole suite folder).
 
 ### Files
 
@@ -320,7 +320,8 @@ Migrations run **at startup**, idempotent, with no command to remember:
 
 New tables use `CREATE TABLE IF NOT EXISTS`.
 
-For Turso Cloud: run `neuron ensure-schema` once before multiple writers connect to avoid race conditions on a fresh shared DB.
+For Turso Cloud: connect once from one machine (`neuron connect`) before several people write to a fresh
+shared database.
 
 ---
 

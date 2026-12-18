@@ -1,7 +1,7 @@
 # MCP tools — complete reference
 
-> Every MCP tool exposed by Gray Matter, Neuron and NeuRAG, as of gray_matter 1.8.0,
-> neuron 6.10.0 and neurag 1.8.0. The parameters below are generated from the servers'
+> Every MCP tool exposed by Gray Matter, Neuron and NeuRAG, as of gray_matter 1.12.0,
+> neuron 7.1.0 and neurag 1.9.3. The parameters below are generated from the servers'
 > own schemas (`list_tools`), not written by hand.
 
 ## Which tools a client sees
@@ -106,11 +106,12 @@ labelled with its context.
 |---|---|---|---|---|
 | `facts` | object[] | no | — | The memory of this turn: 0-3 facts, one sentence each (see below) |
 | `topic` | string | no | the first fact | Topic of the turn (3-5 words) |
-| `keywords` | string[] | no | — | Extra concepts; the facts' concepts are added anyway |
 | `links` | object[] | no | — | Typed links between concepts (see below) |
-| `references` | object[] | no | — | Files, URLs or commits the turn touched: `{type: file\|url\|commit, path, description}` |
-| `domain` | string | no | `general` | Keep `general`. The same other value on two consecutive turns **switches** the active context |
-| `context` | string | no | active | Context path |
+| `context` | string | no | active | Where the facts go: an existing project or topic. Pass the `ctx=` of the latest recall header |
+| `new_context` | boolean | no | false | Create `context` when it does not exist yet (an unknown name goes to the inbox) |
+| `handoff` | string | no | — | Where the work stands, 1-3 sentences: every session of the project opens with it. A new one replaces it |
+
+`keywords`, `domain`, `references` and the old `episode` are still accepted, not announced.
 
 **`facts[]`:**
 
@@ -120,7 +121,12 @@ labelled with its context.
 | `kind` | no (default `fact`) | `progress`, `decision`, `fix`, `fact`, `idea`, `user` (who the user is, what they want), `habit` (how they work), `procedure` (steps of a task, in order, proven by an outcome; recalled by task, never in the profile), `pending` (something left to do: kept in the `pending` graph with its project, shown first at the project's session start, closed by a later fact that `supersedes` it) |
 | `concepts` | no (default: the turn's) | 1-5 concept **nouns** that index the fact — never verbs or filler; add the user's own word for the subject when it differs, in their language |
 | `supersedes` | no | Id of the older fact this one replaces |
-| `evidence` | for `procedure` | The outcome that proved the steps (gate passed, smoke passed, user correction, commit). Kept in the fact's text; without it a procedure is stored as `fact` |
+| `evidence` | for `procedure` | The outcome that proved the steps (gate passed, smoke passed, user correction, commit). Kept in the fact's text; without it a procedure is dropped, with a note |
+| `level` | for `limit` | `hard` (never to be crossed) or `soft` (can change, with a measure first) |
+| `situation` | no | The question or problem the fact answers, as the user would raise it again: a later message like it brings the fact back |
+| `gist` | no | A terse version, shown by recall in place of the text |
+| `link` | no | `{type, to}` towards an earlier fact: `disputes`, `solves`, `failed_for`, `comes_from` |
+| `waits_on`, `due` | for `pending` | `ready`, `in_progress`, `awaiting_input`, `scheduled` (with `due`, YYYY-MM-DD), `external` |
 
 A fact nearly identical to an existing one is saved and flagged, not merged.
 
@@ -160,47 +166,43 @@ A recalled fact or concept was useful.
 
 Citing or superseding a fact in `store_turn` already counts as a use.
 
-### The other announced tools
+### Upkeep tools (not announced)
+
+Like `confirm` above, callable by name, announced with `NEURON_TOOLS=all`.
 
 | Tool | Parameters | What it does |
 |---|---|---|
 | `status` | — | Nodes, links, health, configuration. The safe first call |
-| `switch_context` | `context` (required) | Switch the active context (created if new), e.g. `java/spring` |
+| `switch_context` (announced) | `context` (required), `new_context` | Switch the active context, e.g. `java/spring`; `new_context=true` creates it |
 | `list_contexts` | `parent` | All contexts with metadata |
 | `help` | — | Every Neuron command in one line each |
-| `skill` | `name`: `playbook` (default) \| `curated` | Full text of the workflow (`playbook`) or of the clean-graph rules (`curated`) |
 
 ### Admin tools (`NEURON_TOOLS=all`)
 
-All except `summary`, `dedup` and `flash` also take an optional `context` (defaults
+All except `summary` and `retire` also take an optional `context` (defaults
 to the active one).
 
 | Tool | Parameters | What it does |
 |---|---|---|
 | `get_context` | `topic`*, `keywords`, `depth` (1-3, 1), `max_tokens` (400), `format` (`full` \| `compact`), `profile` | Nodes and links around a topic. `pre_turn` covers it in the loop |
 | `find_candidates` | `keywords`*, `top_n` (8) | Existing similar keywords (vector search) |
-| `vector_search` | `keywords`*, `top_n` (8) | Semantic search over the concept embeddings |
 | `forgotten` | `threshold` (5), `top_n` (10), `near`, `facts`, `exclude` | Concepts not touched for N turns; with `near` ranked by similarity; with `facts=true` dormant facts (what a flash shows) |
 | `dismiss` | `keywords`*, `penalty` (3), `trust_penalty` (0.5) | The recalled context was misleading: lower salience and trust |
 | `retire` | `facts`, `concepts`, `restore` (false) | Take facts out of the memory with no replacement (junk, a test residue, a state no longer true), in whatever context they live; `restore` brings them back. `concepts`: nodes with no active fact go to the graveyard with their links dropped (`recall` brings one back). Nothing is deleted. From the CLI: `gray-matter gm-neuron retire '{"facts": ["#id"]}'` |
 | `recall` | `keyword`*, `base_salience` (3) | Bring an archived (graveyard) concept back |
 | `summary` | — | Top keywords, recent links, health |
-| `introspect` | — | Self-model: strongest concepts, growth, weakest domain, loop compliance (JSON) |
 | `export` | — | The whole graph as JSON (concepts, links, facts) |
 | `merge` | `canonical`*, `aliases`* | Fold duplicates into one concept |
-| `consolidate` | `merge` (true), `drop_orphans` (false), `confirm_mass_drop` (false), `sim_threshold` (0.85) | Merge near-duplicates; optionally archive orphans. A drop above 20% is refused without `confirm_mass_drop`; a backup is taken first |
-| `prune` | `dry_run` (false) | Remove inactive tangential links |
-| `dedup` | `enable` | Toggle keyword deduplication |
-| `flash` | — | Toggle flashbacks |
-| `extract` | `text`* | Heuristic extraction (keyword, topic, domain, intent, sentiment) — no LLM |
-| `auto` | `text`* | Zero-token fallback: extract and save in one shot. Prefer a curated `store_turn` |
-| `reset` | `confirm`* (must be `true`) | **Wipe the graph. Irreversible** |
+| `consolidate` | `merge` (true), `drop_orphans` (false), `confirm_mass_drop` (false), `sim_threshold` (0.95) | Merge near-duplicates; optionally archive orphans. A drop above 20% is refused without `confirm_mass_drop`; a backup is taken first |
 
 `*` = required.
 
 ---
 
-## NeuRAG — the knowledge base
+## NeuRAG — the knowledge base (paused)
+
+Served only with `GM_WITH_NEURAG=1`. Then `knowledge_query` is announced; the others, `knowledge_ingest`
+included, are callable by name.
 
 Defined in `neurag/server.py`. Knowledge lives in a tree of nodes (`godnode` →
 `fundamental` → `specialization`) holding chunks of the user's documents. Each chunk
@@ -231,7 +233,7 @@ side, in the background. Re-ingesting a file replaces its chunks.
 
 Returns a job id; follow it with `knowledge_ingest_status`.
 
-### The other announced tools
+### Upkeep tools (not announced)
 
 | Tool | Parameters | What it does |
 |---|---|---|

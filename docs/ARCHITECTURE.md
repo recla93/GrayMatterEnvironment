@@ -38,7 +38,7 @@
 
 ## Gateway pattern
 
-The MCP client connects to **one server**: Gray Matter. GM self-discovers installed sub-servers (Neuron, NeuRAG) via `importlib.util.find_spec()`, fetches their real tool schemas from persistent workers, and re-publishes them under their original names. The client sees all tools from all projects as if they were one server.
+The MCP client connects to **one server**: Gray Matter. GM self-discovers installed sub-servers (Neuron, NeuRAG) via `importlib.util.find_spec()`, fetches their real tool schemas from persistent workers, and re-publishes them under their original names. The client sees the announced tools as if they came from one server: `pre_turn`, `store_turn` and `switch_context`. The others are callable by name. NeuRAG is paused: it is served only with `GM_WITH_NEURAG=1`.
 
 Sub-servers run as **long-lived worker subprocesses** (`_worker.py`). Each worker:
 - Imports the server module once (fastembed model stays warm)
@@ -48,6 +48,9 @@ Sub-servers run as **long-lived worker subprocesses** (`_worker.py`). Each worke
 An earlier version spawned a new subprocess per call. The persistent worker model keeps the expensive embedding model warm and avoids cold-start latency.
 
 ## Data flow: a pulse
+
+The pulse is for explicit use: it is announced to the model only with `GM_TOOLS=all`. In daily use the memory hook
+calls Neuron's `pre_turn` at every message.
 
 1. Client calls `gray_matter_pulse(topic="kotlin coroutines")`
 2. Check `ContextCache` — if hit, return cached response immediately
@@ -111,7 +114,7 @@ Transparent degradation: the user never sees which tier is active.
 
 ## IPC protocol
 
-Gray Matter exposes a TCP IPC listener on `127.0.0.1:9876`. Used by the CLI and GUI for daemon management. Protocol: 4-byte big-endian length prefix + JSON payload.
+Gray Matter listens on a local channel: a named pipe of the current user on Windows, `127.0.0.1:9876` elsewhere (`GM_PORT` changes the port). Used by the CLI and GUI for daemon management. Protocol: 4-byte big-endian length prefix + JSON payload.
 
 | IPC Action | Purpose |
 |---|---|
@@ -131,7 +134,7 @@ Gray Matter exposes a TCP IPC listener on `127.0.0.1:9876`. Used by the CLI and 
 
 | Task | Purpose |
 |---|---|
-| `_ipc_listener` | TCP server on :9876 for IPC |
+| `_ipc_listener` | Local IPC server (pipe or port) |
 | `_heartbeat_monitor` | Marks servers dead if they miss heartbeats >15s |
 | `_sleep_monitor` | Marks all servers sleeping after idle timeout; runs bridge decay |
 | `_reap_dead_workers` | Kills worker subprocesses for servers marked dead |

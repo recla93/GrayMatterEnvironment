@@ -1,8 +1,8 @@
 # Installation
 
-> How to install the Gray Matter Environment (Gray Matter + Neuron + NeuRAG).
-> The `gray_matter` download bundles all three: one installer sets up the whole
-> suite behind a single MCP connector. For per-project detail see
+> How to install Gray Matter + Neuron: one installer, one MCP connector.
+> NeuRAG is **paused** since 2026-12-02 and is not installed unless you set
+> `GM_WITH_NEURAG=1`. For per-project detail see
 > [`neuron/INSTALL.md`](../neuron/INSTALL.md).
 
 ## Prerequisites
@@ -11,21 +11,21 @@
   Windows (winget), macOS (Homebrew), Debian/Ubuntu (apt) and Fedora (dnf) with
   your consent.
 - An MCP client: Claude Desktop, Cursor, VS Code, OpenCode, Gemini CLI, Windsurf.
-- **RAM:** the suite keeps its embedding models loaded. With Neuron's default
-  model (mpnet) it uses about **2.5 GB** (2.8 GB while it starts): **8 GB** is
-  the minimum, **16 GB** comfortable. On a weak laptop pick MiniLM at install:
-  about **1.5 GB**. Measured 2026-11-28 on Windows 11 (Neuron worker 1.66 GB
-  with mpnet, 0.64 GB with MiniLM; NeuRAG 0.70 GB; daemon and gateways 0.15 GB).
-- **Latency per message**, mpnet, CPU, ~1,400 facts: the recall itself **~260 ms**
-  median, **~460 ms** p95 (300 real messages, warm, `tools/replay.py`), plus
-  **~120 ms** to start the hook process. Measured 2026-12-06 on Windows 11.
+- **RAM:** about **1 GB** with the default model (Granite R2): Neuron's worker 0.86 GB
+  (0.90 at its peak), the daemon 0.07, each connected AI client 0.06. Measured 2026-12-18 on
+  Windows 11, on a live memory of about 2,000 facts. The
+  paused NeuRAG adds 0.70 (measured 2026-11-28).
+- **Disk:** 370 MB for the default model, downloaded once; 220 MB for MiniLM.
+- **Latency per message**, default model, CPU, about 2,000 facts: the recall takes **~290 ms** median,
+  **~420 ms** p95, 1.4 s at worst (2,092 real messages, warm, `tools/replay.py`, 2026-12-18), plus
+  **~120 ms** to start the hook process (2026-12-06). Windows 11, 12 threads.
 - No compiler needed: `pyturso` installs from prebuilt wheels vendored in
   `neuron/vendor/` (`--find-links`), so nothing builds from source.
 
 ## 1. One-click installer (recommended)
 
 The full-suite installer lives in the `gray_matter` folder and installs Gray
-Matter plus whichever peers (Neuron, NeuRAG) sit next to it into **one shared
+Matter plus Neuron into **one shared
 venv**, registers them in your MCP clients, and opens the control center.
 
 | Where you got it | Windows | macOS / Linux |
@@ -46,7 +46,7 @@ sh gray_matter/install.sh          # add --yes for CI / scripted installs
 What it does:
 1. Finds/bootstraps Python 3.10+ (winget on Windows, brew/apt on Linux/macOS)
 2. Creates one shared venv
-3. Installs GM + bundled Neuron + NeuRAG (pyturso wheels from `neuron/vendor/`, fastembed best-effort)
+3. Installs GM + bundled Neuron, and NeuRAG only with `GM_WITH_NEURAG=1` (pyturso wheels from `neuron/vendor/`, fastembed best-effort)
 4. `gray-matter install` — registers ONLY the gateway in every detected MCP client
    with `.bak` backups, deploys session hooks, writes manifest
 5. Desktop GUI shortcut → opens the control center
@@ -59,8 +59,13 @@ gray-matter status                              # registered servers with tool l
 gray-matter stats                               # cache hit rate, flashes, bridges, latency
 ```
 
-Then, from your AI client, call `gray_matter_pulse(topic="hello")`. One MCP
-entry (Gray Matter) exposes all Neuron + NeuRAG tools.
+Then check the memory itself:
+
+```sh
+gray-matter gm-neuron status                    # the engine, the concepts, the active context
+```
+
+Your AI client sees three tools: `pre_turn`, `store_turn`, `switch_context`.
 
 ## 3. Individual repos (standalone mode)
 
@@ -70,7 +75,7 @@ Each project is also available as a standalone repo with its own installer:
 |---|---|---|
 | **gray_matter** (full suite) | `install.cmd` / `install.command` | GM + bundled Neuron; NeuRAG with `GM_WITH_NEURAG=1` |
 | **Neuron** | `install.cmd` / `install.command` | Mode selector → Full suite or Solo Neuron |
-| **neurag** | `install.cmd` / `install.command` | Mode selector → Full suite or Solo NeuRAG |
+| **neurag** | — | Paused: its installer stops with a notice unless `GM_WITH_NEURAG=1` |
 
 Running a standalone installer shows a **mode selector**:
 
@@ -98,8 +103,8 @@ to standalone instead of exiting.
 git clone https://github.com/recla93/GrayMatterEnvironment.git
 cd GrayMatterEnvironment
 
-# Install all three:
-pip install -e gray_matter -e neuron -e neurag
+# Gray Matter + Neuron:
+pip install -e gray_matter -e neuron
 
 # Or individually:
 pip install -e neuron                            # Neuron only
@@ -113,7 +118,7 @@ pip install -e gray_matter -e gray_matter"[dev,cloud,rag,gui]"  # Gray Matter on
 On Windows, point pip at the vendored pyturso wheels:
 
 ```sh
-pip install --find-links neuron/vendor neuron neurag gray_matter
+pip install --find-links neuron/vendor -e gray_matter -e neuron
 ```
 
 ### Register the gateway
@@ -141,8 +146,8 @@ re-run the one-click installer (step 1). What happens depends on what it finds:
 | the same version | menu — `[R]einstall` `[D]eps` `[C]lean` `[W]ipe` `[S]kip`; each entry shows the flag that reproduces it (`-Force`, `-Clear`) and the pip command it runs |
 
 Data, settings and client registrations are kept in every branch. The
-embedding model is asked only when none is saved yet (`-EmbedModel` /
-`GM_EMBED_MODEL` override it). `install.ps1 -Force` is `[R]` without the menu.
+embedding model is asked only when none is saved yet (override: `-EmbedModel` on
+Windows, `GM_EMBED_MODEL` on macOS and Linux). `install.ps1 -Force` is `[R]` without the menu.
 
 Then `gray-matter doctor`: the `versions` line must be green (label and code
 agree for all three packages) and `processes` too (daemon newer than the code).
@@ -173,37 +178,15 @@ never deleted without `--purge-data`.
   bundled wheels. If it fails, it degrades to sqlite3. Check `knowledge_status`
   for engine info. Set `NEURAG_REQUIRE_TURSO=0` to skip auto-install.
 
-## 8. Environment variables (quick reference)
+## 8. Environment variables
 
-### Neuron
-| Env var | Default | Funzione |
-|---|---|---|
-| `TURSO_DATABASE_URL` | (empty) | URL Turso remoto |
-| `TURSO_AUTH_TOKEN` | (empty) | Token auth Turso |
-| `NEURON_NO_DOTENV` | `"0"` | Se `"1"`, salta `.env` |
-| `NS_GRAPHS_DIR` | (home) | Directory storage grafi |
-
-### NeuRAG
-| Env var | Default | Funzione |
-|---|---|---|
-| `NEURAG_EMBEDDER` | `"auto"` | Embedder: `auto`/`fastembed`/`null` |
-| `NEURAG_RERANK` | `"off"` | Reranker: `on`/`off` |
-| `NEURAG_TURSO_DATABASE_URL` | (empty) | URL Turso remoto (SEPARATO da Neuron!) |
-| `NEURAG_REQUIRE_TURSO` | `"1"` | Se `"0"`, salta auto-install |
-
-### Gray Matter
-| Env var | Default | Funzione |
-|---|---|---|
-| `GM_FLASH_RATE` | `0.15` | Probabilità flash per turno |
-| `GM_CACHE_TTL` | `3600` | TTL cache in secondi |
-| `GM_PREWARM` | `"1"` | Pre-warm modelli all'avvio |
-
-For the full per-component matrix, see [`neuron/INSTALL.md`](../neuron/INSTALL.md).
+Nothing has to be set. Every variable, with its default: [Configuration](CONFIGURATION.md).
 
 ---
 
 ## Next steps
 
 - [Getting started](GETTING-STARTED.md) — end-to-end tutorial (10 min)
+- [Guided use](../GuidedUse.md) — when Neuron helps, and when it does not
 - [Configuration](CONFIGURATION.md) — environment variables and tiers
 - [Troubleshooting](TROUBLESHOOTING.md) — symptom → diagnosis → fix

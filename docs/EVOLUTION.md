@@ -1,5 +1,8 @@
 # Evolution
 
+> **History, not current behaviour.** It stops at July 2026 and names modules since removed; today's design is in
+> [ARCHITECTURE.md](ARCHITECTURE.md).
+>
 > How the Gray Matter Environment got here. Written by examining the code
 > and CHANGELOG files. Gaps are marked — these need human input.
 

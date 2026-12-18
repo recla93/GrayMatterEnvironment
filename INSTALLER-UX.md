@@ -14,8 +14,9 @@ In MCP the LLM sees **only the tools the connected server declares**; it never
 talks to processes directly. So:
 
 - The MCP client connects **one** server: **Gray Matter**.
-- GM declares its own tools (`pulse`, `status`, `bridge`) **and re-publishes**
-  Neuron's and NeuRAG's (pass-through). To the LLM they are all "GM tools".
+- GM **re-publishes** the tools its servers announce (pass-through). Its own
+  (`pulse`, `status`, `bridge`) are announced only with `GM_TOOLS=all`. To the LLM
+  they are all "GM tools".
 - When the LLM calls `store_turn`, `knowledge_query` and so on, **GM forwards**
   the call to the sub-server's **worker** (stdin/stdout channel, `_worker.py`),
   takes the result and returns it.
@@ -46,7 +47,7 @@ without heartbeat) and loads their tools from the worker (F12). Wired in
 ## 2. Deploy: GM is the centre, bundled by every tool
 
 - Download **Neuron** → its installer installs **Neuron + Gray Matter**.
-- Download **NeuRAG** → its installer installs **NeuRAG + Gray Matter**.
+- **NeuRAG** is paused: its installer stops with a notice unless `GM_WITH_NEURAG=1`.
 - GM is **shared and idempotent**: if present, it is reused or upgraded, never
   installed twice. One GM per machine.
 - GM works with **a single** sub-tool installed: `pulse` handles absent servers.
@@ -86,15 +87,14 @@ The per-OS base above still locates the pre-suite (flat) layouts.
 | NeuRAG settings | `<root>/neurag/config.json` | `NEURAG_HOME` |
 | GM config (tuning knobs) | `<root>/graymatter/config.json` | `GM_HOME` |
 | GM bridges | `<root>/graymatter/bridges.db` | `GM_HOME` |
-| GM blackboard | `<root>/graymatter/state.db` | `GM_HOME` |
 | Install manifest | `<root>/graymatter/manifest.json` | `GM_HOME` |
 | PID registry | `<root>/graymatter/pids.json` | `GM_HOME` |
 | Logs | `<root>/graymatter/logs/` | `GM_HOME` |
 | Daily backups | `<root>/backups/` | `GM_HOME` |
 | Tool registry (GME) | `<root>/registry/<tool>.json` | — |
 | Tunnel config | `<root>/registry/tunnel.json` | — |
-| Shared venv | `<base>/graymatter/.venv` (before 1.4.1: `<base>/gray-matter/.venv`) | the manifest records it |
-| Project marker | `<project>/.neuron/project.json` | — |
+| Shared venv | `<root>/graymatter/.venv` (older installs: `<base>/graymatter/.venv`, `<base>/gray-matter/.venv`) | the manifest records it |
+| Project marker | `<project>/.neuron-project` | — |
 | MCP client configs | see `clients.py` (6 clients) | — |
 
 **An existing store always wins.** Each tool used to write in its own root
@@ -139,8 +139,8 @@ Uninstall reads the manifest and removes **exactly** what was written.
 ## 5. Install flow (idempotent, GM-centric)
 
 1. **Mode selector** (interactive only, not with `--no-gm` / `-Force`):
-   - **Full suite** (default, Enter) — GM + Neuron + NeuRAG
-   - **Neuron/NeuRAG only** — standalone, registers directly in the clients
+   - **Full suite** (default, Enter) — GM + Neuron (NeuRAG with `GM_WITH_NEURAG=1`)
+   - **Neuron only** — standalone, registers directly in the clients
    - **Details** — shows what is lost without GM, then asks again
 2. **Detect** existing installs (manifest, data dirs, client entries, processes).
 3. **Stop** orphan processes BEFORE writing (avoids Windows file locks and
@@ -162,12 +162,12 @@ Decision: **always ask** before touching the user's memory.
 3. **Remove code, binaries, venv** (from the manifest).
 4. **Data (graphs, DBs, bridges): ASK** — "Keep the memory? [keep/delete]".
    Nothing is deleted without an explicit answer.
-5. **Legacy scan** (`--deep`): finds and reports artefacts of old installs —
+5. **Legacy scan** (planned, no command yet): find and report artefacts of old installs —
    - the retired `neuron5` slug and its data dirs;
    - the old name **Neural-Stimulus** (absent from the repo, so only leftovers on
      disk);
    - scripts on PATH, stale config entries in the 6 clients, orphan processes;
-   - lists them; `--purge` removes them after confirmation.
+   - list them and remove them after confirmation.
 6. Removes the manifest last.
 
 ---
@@ -191,10 +191,10 @@ isolate/collaborate/mode/register/bridges/gui`). The command centre **unifies**
 control of the three under GM, plus:
 
 - **One config file** (`<root>/graymatter/config.json`) for the knobs that used
-  to be scattered as constants and env vars: flash rate (`FLASH_MIN_GAP`), cache
+  to be scattered as constants and env vars: flash gap, cache
   TTL and size, `consolidate` cadence, salience thresholds.
 - Commands: `gray-matter config get|set|list <key> [value]`, `gray-matter
-  install|uninstall|scan`, editable from the GUI too. Tuning never needs a code
+  install|uninstall`, editable from the GUI too. Tuning never needs a code
   edit (`settings.py`).
 
 ---

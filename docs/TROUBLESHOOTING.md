@@ -80,11 +80,11 @@ neurag-mcp
 
 ## Graph appears empty after install
 
-**Symptom:** `neuron status` shows 0 nodes on a fresh install.
+**Symptom:** `gray-matter gm-neuron status` shows 0 nodes on a fresh install.
 
 **Diagnosis:** that is expected. A new context starts empty: Neuron ships no seed knowledge, and the graph fills with what you store. `neuron console` shows the active store location.
 
-**Fix:** none needed. Store a turn (`store_turn`) and `neuron status` counts it.
+**Fix:** none needed. Store a turn (`store_turn`) and `gray-matter gm-neuron status` counts it.
 
 ## Client doesn't see Neuron/NeuRAG tools
 
@@ -115,7 +115,7 @@ neurag-mcp
 
 ## Neuron store stopped persisting turns (Turso Cloud)
 
-**Symptom:** `neuron status` shows nodes but `pre_turn` never surfaces them.
+**Symptom:** `gray-matter gm-neuron status` shows nodes but `pre_turn` never surfaces them.
 
 **Diagnosis:** The remote Turso connection may have silently dropped. Check with `neuron connect` (tests the connection).
 

@@ -10,7 +10,7 @@ you running by hand.
 **TL;DR**
 
 - **Windows** → run `install.ps1`, then use the **Gray Matter GUI** Desktop shortcut (the unified control center).
-- **macOS / Linux** → `python3 -m venv .venv && source .venv/bin/activate && pip install ".[dev]"` → `python -m neuron`.
+- **macOS / Linux** → `sh install.sh` (by hand: sections 2 and 3).
 - **Register with a client** → `neuron register` (interactive, cross-platform) — or let the Windows installer do it.
 
 Neuron is a local **stdio MCP server**: a client launches it as a subprocess
@@ -52,7 +52,7 @@ What the unified installer does, in order:
 
 1. Verifies Python 3.10–3.14 (prefers the `py` launcher on Windows).
 2. **Mode selector** (interactive only, Enter = Full suite):
-   - **Full suite** (default) — GM + Neuron + NeuRAG
+   - **Full suite** (default) — GM + Neuron (NeuRAG is paused: `GM_WITH_NEURAG=1` adds it)
    - **Solo Neuron** — standalone, registers directly in clients
    - **Details** — shows what you lose without GM, then asks again
 3. Creates ONE shared venv (`%LOCALAPPDATA%\gray-matter\.venv` /
@@ -84,10 +84,6 @@ launchers for `gray_matter/install.*`) creates a desktop shortcut
 (**Gray Matter GUI**) and opens it at the end of the install. Any time after:
 `gray-matter gui`.
 
-The legacy Tkinter hub is still available for standalone debugging via the
-`neuron-gui` entry point (`[project.gui-scripts]` in `pyproject.toml`), but it
-is no longer installed as a shortcut.
-
 ### Building the `vendor\` wheels (maintainers)
 
 `install.ps1` looks for pre-built `pyturso` wheels in a `vendor\` folder next to
@@ -117,13 +113,13 @@ Any Python >= 3.10 produces the same abi3 wheel. The `build-pyturso-win` job of
 the release workflow rebuilds it on every tag and attaches it to the Release.
 
 When you bump `pyturso`, change the pin in **both** `pyproject.toml` and the
-`build-pyturso-win` job in `.github/workflows/release.yml`, then rebuild.
+wheel build of `.github/workflows/release-neuron.yml`, then rebuild.
 
 > **Arm64 / WoA (Windows on Arm):** The `vendor\` folder only ships `win_amd64`
 > wheels. On an Arm64 Windows device (Surface Pro X, etc.) pip must compile
 > `pyturso` from source via x64 emulation, which needs the full Rust + MSVC
 > toolchain. Prebuilt `win_arm64` wheels are not currently distributed — PRs
-> welcome (add a `build-pyturso-win-arm64` job in `release.yml`).
+> welcome.
 
 > **Vendor scaling:** Each Python minor version × platform combo needs its own
 > wheel (e.g. `cp313` + `win_amd64`, `cp312` + `win_arm64`, ...). The `vendor\`
@@ -191,8 +187,8 @@ supported client on **Windows, macOS and Linux** — non-destructive merge, a ba
 every change, and verify-after-write:
 
 ```bash
-neuron register            # interactive: pick your client(s)
-neuron register --all      # register everywhere it can find
+neuron register            # every supported client it finds
+neuron register --client cursor   # one client only
 neuron doctor              # check what's registered / spot problems
 neuron doctor --fix        # stop orphaned servers, clean duplicates
 ```
@@ -200,7 +196,7 @@ neuron doctor --fix        # stop orphaned servers, clean duplicates
 The unified installer already registers the **gateway** for you in every
 detected client (`gray-matter install`). Use `neuron register` only for a
 STANDALONE Neuron (no Gray Matter) — the two models are alternatives, not
-additive: the gateway evicts standalone `neuron5`/`neurag` entries by design.
+additive: the gateway evicts standalone `neuron`/`neurag` entries by design.
 
 ### By hand
 
@@ -292,7 +288,7 @@ sh uninstall.sh                   # same thing (thin launcher, macOS/Linux)
 installs and leftovers the manifest doesn't track):
 
 ```powershell
-# app only: install dir + venv/deps, Start-Menu, MCP de-registration from all 6 clients
+# app only: install dir + venv/deps, Start-Menu, MCP de-registration from the clients
 powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 
 # preview a FULL wipe without changing anything
@@ -303,15 +299,16 @@ powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1 -All
 ```
 
 Flags: `-Data` (memory store), `-Secrets` (scrub `.env`), `-Cache` (fastembed model
-cache), `-All` (= all three), `-DryRun`, `-Yes` (no prompts). For a v4 install pass
-`-Slug neuron` (or set `NEURON_SLUG`).
+cache), `-All` (= all three), `-DryRun`, `-Yes` (no prompts). The slug is `neuron`; for an old v5
+install pass `-Slug neuron5`.
 
 **Everything an install can leave behind** (so you can remove it all yourself if you
-prefer): install dir + venv `%LOCALAPPDATA%\Programs\neuron5`; **memory store
-`%LOCALAPPDATA%\neuron5\graphs`** (separate from the install so reinstalls don't wipe
+prefer): install dir + venv `%LOCALAPPDATA%\Programs\neuron`; **memory store
+`%LOCALAPPDATA%\neuron\graphs`** (separate from the install so reinstalls don't wipe
 it — the classic thing manual uninstalls miss); repo `graphs\*.db`; `.env` (Turso
-token + API keys, in cleartext); the **fastembed/HuggingFace model cache** (~80MB,
+token + API keys, in cleartext); the **fastembed/HuggingFace model cache** (about 370 MB
+with the default model,
 under `%LOCALAPPDATA%\Temp\fastembed_cache` and `~\.cache\huggingface`); the Start-Menu
-shortcut; the `neuron5` entry in each of the 6 client configs (Claude Desktop, Claude
-Code, Cursor, VS Code, OpenCode, Zed). On-demand fallback tools (Rust, MSVC Build Tools,
+shortcut; the `neuron` entry in each client config (Claude Desktop, Claude
+Code, Cursor, VS Code, OpenCode, Zed...). On-demand fallback tools (Rust, MSVC Build Tools,
 `uv`, `cloudflared`) and your Turso **cloud** DB are never removed automatically.

@@ -58,7 +58,7 @@ The most instructive bug in the project was L2: `store_turn → open: NotFound`.
 3. Hypothesis 2: worker re-import per call (F0). → Fixed by F0 but L2 persisted.
 4. Hypothesis 3: `_graphs.clear()` in worker + concurrent access to same WAL file. → Confirmed by reproducing in live daemon, never in tests.
 5. Root cause: multiple GM processes (Desktop chat + host, Cowork) spawn multiple pyturso workers on the same `graph_*.db`. Worker does `_graphs.clear()` + reload on every call → race between open and WAL checkpoint.
-6. Fix in progress: respawn worker on failure, or remove `_graphs.clear()`.
+6. Fixed: since pyturso 0.8.3 the processes coordinate the WAL (see [Troubleshooting](TROUBLESHOOTING.md)).
 
 **Lesson:** Race conditions in SQLite/WAL are invisible in single-process tests. The bug only appears when multiple processes share the same DB file. The daemon singleton (Era 2) mitigates but doesn't eliminate this — Claude Desktop spawns 2 MCP clients from 1 entry.
 

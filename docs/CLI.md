@@ -1,7 +1,7 @@
 # CLI reference — all command-line commands
 
-> Every command of `gray-matter`, `neuron` and `neurag`, as of gray_matter 1.8.0,
-> neuron 6.10.0 and neurag 1.8.0. The lists come from each tool's own `--help`;
+> Every command of `gray-matter`, `neuron` and `neurag`, as of gray_matter 1.12.0,
+> neuron 7.1.0 and neurag 1.9.3. The lists come from each tool's own `--help`;
 > run `<command> <subcommand> --help` for every flag.
 >
 > Prefer clicking? The control center (`gray-matter gui`) has every command below,
@@ -28,6 +28,7 @@
 | Command | What it does |
 |---|---|
 | `gray-matter bridges` | List the saved bridges, strongest first |
+| `gray-matter pending [context]` | The open pendings of a project (`inbox`: of every project) |
 | `gray-matter promote [--apply]` | Turn proven Neuron facts into NeuRAG knowledge. Dry run unless `--apply` |
 | `gray-matter backup [--force]` | Copy Neuron's graphs, NeuRAG's vault and the bridges into `<suite>/backups/gm-graph-backup_<day>/`. Once a day, keeps 7 |
 | `gray-matter knowledge status` \| `rebuild-links` \| `link-graph` | NeuRAG management through Gray Matter |
@@ -53,7 +54,7 @@
 | `gray-matter repair` | Clean repair: choose what to delete, then reinstall |
 | `gray-matter reap [--all] [--dry-run]` | Stop suite processes left behind (orphans only, unless `--all`) |
 | `gray-matter uninstall [--dry-run] [--purge-data] [--yes]` | Remove Gray Matter. The memory is deleted only with `--purge-data` |
-| `gray-matter config list` \| `get <key>` \| `set <key> <value>` | Read or change a setting (flash rate, cache TTL, proactive budget, …) |
+| `gray-matter config list` \| `get <key>` \| `set <key> <value>` | Read or change a setting (cache TTL, proactive budget, prewarm, …) |
 | `gray-matter cloud setup` \| `wire` \| `status` \| `teardown` | Turso cloud storage |
 | `gray-matter bridges-transfer` | Move bridges between the local and the cloud tier |
 | `gray-matter bridge` | Serve the whole suite over HTTP for remote connectors (Bearer token required) |
@@ -88,7 +89,7 @@ credentials), `--slug NAME`.
 
 ---
 
-## NeuRAG — `neurag`
+## NeuRAG — `neurag` (paused: only with `GM_WITH_NEURAG=1`)
 
 ### Add and search knowledge
 

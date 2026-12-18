@@ -97,7 +97,7 @@ returned as JSON. The LLM then organizes them into the hierarchy with `knowledge
 + `knowledge_add_chunks`.
 
 **Search** (`knowledge_query`): first checks trigger matches (instant lookup), then falls
-back to semantic search (vector cosine) or lexical ranking (TF-IDF). Results include the
+back to vector search and BM25, fused with RRF and diversified with MMR. Results include the
 source file, section, and chunk text.
 
 **Cross-linking** (`knowledge_rebuild_links`): scans tags and source file metadata to
@@ -107,6 +107,9 @@ overlap. Links are queried bidirectionally and returned with search results.
 ---
 
 ## 🚀 Quickstart
+
+> **NeuRAG is paused since 2026-12-02.** Its installer stops with a notice, and Gray Matter does not
+> serve it, unless `GM_WITH_NEURAG=1` is set.
 
 ### Option A — One-click installer (recommended)
 
@@ -350,7 +353,7 @@ connections to other results in the same query.
 
 NeuRAG resolves its storage tier automatically:
 
-1. **Turso Cloud** — when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set.
+1. **Turso Cloud** — when `NEURAG_TURSO_DATABASE_URL` and a token are set.
    Native `vector_distance_cos()` server-side.
 2. **Local pyturso** — embedded libSQL with native vector search *(the default)*.
 3. **stdlib sqlite3** — last-resort fallback, Python-side cosine similarity.
@@ -361,10 +364,10 @@ NeuRAG resolves its storage tier automatically:
 
 ```
 neurag/
-├── server.py       # MCP server: 14 tools, Gray-Matter auto-registration
+├── server.py       # MCP server: 20 tools, Gray-Matter auto-registration
 ├── db.py           # KnowledgeGraph: 3-tier DB, vector search, node/chunk CRUD
 ├── chunker.py      # Adaptive chunking: AST (Python), definition-aware (Kotlin/Java/TS/JS), Markdown, PDF, DOCX
-├── embedder.py     # NullEmbedder (lexical) / FastEmbedEmbedder (384-dim, shared with Neuron)
+├── embedder.py     # NullEmbedder (lexical) / FastEmbedEmbedder (384-dim)
 ├── ingest.py       # Auto-ingest: folder → nodes → chunks → embeddings → links (server-side)
 ├── importer.py     # Bulk YAML import
 ├── selfcheck.py    # Deterministic self-tests (no model download)
@@ -384,7 +387,6 @@ neurag/
   worker with pre-warmed model.
 - **Cross-linking** — tag-based and source-based links enrich search results with
   graph context, connecting related nodes without manual annotation.
-- **Shared embedding space** — same 384-dim model as Neuron, enabling cross-store bridges.
 
 ---
 

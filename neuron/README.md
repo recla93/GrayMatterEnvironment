@@ -110,7 +110,7 @@ Neuron runs a simple **two-step loop** around every substantial turn:
 ```
 
 Each **fact** is one sentence with its why and a kind (`progress`, `decision`, `fix`,
-`fact`, `idea`, `user`, `habit`, `procedure`, `pending`); a newer fact can **supersede** an older one, which stays on
+`fact`, `idea`, `user`, `habit`, `procedure`, `measure`, `limit`, `surprise`, `pending`); a newer fact can **supersede** an older one, which stays on
 disk but leaves recall, and `retire` takes one out with no replacement (reversible). A `progress`
 fact followed by three newer ones on its subject is shown as **outdated**: the state moved on. Facts are indexed by **concepts**: each concept is a **node**
 (keyword + embedding + salience + domain), each
@@ -255,7 +255,8 @@ that animates your memory growing turn by turn · and an Obsidian-style 🎨 app
 
 Tool names are bare (`pre_turn`, not `neuron_pre_turn`). MCP clients prefix them
 with the server name (`mcp__neuron__pre_turn`, or `mcp__gray-matter__pre_turn`
-behind the gateway). Admin tools are callable but not announced unless
+behind the gateway). Three are announced: `pre_turn`, `store_turn` and
+`switch_context`. The others are callable by name, and announced with
 `NEURON_TOOLS=all`.
 
 <details>
@@ -263,26 +264,26 @@ behind the gateway). Admin tools are callable but not announced unless
 
 | Tool | Description |
 |---|---|
-| `pre_turn(topic)` | **Before replying** — the facts relevant to the topic, each with its `#id`, plus the stimulus |
+| `pre_turn(topic)` | **Before replying** — the facts relevant to the topic, each with its `#id` |
 | `store_turn(facts=[{kind, text, concepts}])` | **After replying** — save 0-3 facts; `supersedes=<#id>` replaces an older one; `links` and `references` optional |
-| `confirm(facts=[#id])` | A recalled fact helped (`keywords` boosts concepts; negative `confidence` refutes) |
+| `confirm(facts=[#id])` (not announced) | A recalled fact helped (`keywords` boosts concepts; negative `confidence` refutes) |
 
 </details>
 
 <details>
-<summary><strong>Search, curation & contexts</strong></summary>
+<summary><strong>Contexts and status</strong></summary>
 
 | Tool | Description |
 |---|---|
-| `status` / `summary` | Graph state · top nodes and recent links |
-| `switch_context` / `list_contexts` | Switch / list domain contexts (e.g. `java/spring`) |
-| `help` | One line per command; the playbooks are `neuron://skill/...` resources |
+| `status` / `summary` (not announced) | Graph state · top nodes and recent links |
+| `switch_context` | Switch domain context (e.g. `java/spring`); `list_contexts` (not announced) lists them |
+| `help` (not announced) | One line per command; the playbooks are `neuron://skill/...` resources |
 | `self_note(kind, text, ...)` | SELF (experimental, only with `self.flag` in the graphs folder): the model's portrait or an episode in its own context `self/<model>`; `off=true` stops it for the session |
 
 </details>
 
 <details>
-<summary><strong>Admin (not announced by default)</strong></summary>
+<summary><strong>Admin (not announced)</strong></summary>
 
 | Tool | Description |
 |---|---|
@@ -312,10 +313,9 @@ neuron/
 │   ├── registry.py      # Multi-context graph registry (java/spring, python/django)
 │   ├── extraction.py    # SemanticExtractor: keyword/topic/domain (0 LLM tokens)
 │   ├── search.py        # Fact recall (cosine + named concepts + wording), linear scan
-│   ├── stimulus.py      # Spreading activation, flash, auto-link
 │   ├── curation.py      # Quality gate: drops verbs, paths, phrases at write time
 │   ├── funnel.py        # Skill delivery: signpost + packaged skill files
-│   ├── clients.py       # MCP client registration (7 clients, TOML/JSON/JSONC)
+│   ├── clients.py       # MCP client registration (TOML/JSON/JSONC)
 │   ├── connect.py       # Turso Cloud onboarding (connect → probe → save)
 │   ├── config.py        # Centralized paths & slug (SSOT, no circular imports)
 │   ├── console.py       # Dev Console: one-shot or watch mode graph snapshot
@@ -350,16 +350,31 @@ python neuron/bench/run.py --mode message
 | `recall_proc.json` | 41 | 14 | procedures recalled when the task is named |
 | `recall_tried.json` | 30 | 24 | rejected ideas proposed again in other words |
 
-Results are kept in [`bench/results/`](bench/results/). On `recall.json`, message mode:
+**Neuron against plain vector search** (2026-12-18, message mode). Same memory, same embedding
+model, same number of facts allowed; "vector only" sets the four score adjustments (named
+concept, shared wording, procedure, unnamed concept) to zero.
 
-| Run | Expected facts found | Messages complete | Unexpected facts / message | Facts on off-topic messages |
-|---|---|---|---|---|
-| F0, node recall (v1 set) | 14/31 (0.45) | 10/20 | 0.90 | 3 |
-| F2, fact recall (v1 set) | 16/31 (0.52) | 11/20 | 0.50 | 0 |
-| N7, current (v2 set) | 21/33 (0.64) | 14/22 | 0.73 | 0 |
+| Set | Model | Found, Neuron | Found, vector only | Unexpected facts / message, Neuron | Vector only |
+|---|---|---|---|---|---|
+| `recall.json` | **Granite R2 (default)** | 21/33 | 18/33 | 0.59 | 0.45 |
+| `recall_en_all.json` | **Granite R2 (default)** | 21/33 | 19/33 | 0.55 | 0.32 |
+| `recall_proc.json` | **Granite R2 (default)** | 14/20 | 9/20 | 0.43 | 1.29 |
 
-On the v1 set, vector similarity alone at the same floor found 16/31 expected facts; with the
-named-concept bonus, 19/31 (2026-11-08, noted in `search._search_facts`).
+How to read it: the adjustments find more of the expected facts on every set. On procedures they
+also cut the noise to a third; on general recall they add some (one extra fact every four to seven
+messages). Facts on off-topic messages: 0 in every run.
+
+To repeat a row (`bench/run.py` uses the default model; the saved results are in
+[`bench/results/`](bench/results/)):
+
+```bash
+python neuron/bench/run.py --mode message --set neuron/bench/recall.json
+# vector only: add NEURON_FACT_NAMED_BONUS=0 NEURON_FACT_LEX_BONUS=0
+#              NEURON_FACT_PROC_BONUS=0 NEURON_FACT_UNNAMED_PENALTY=0
+```
+
+**Not measured yet:** no public benchmark (LongMemEval, LoCoMo) has been run on Neuron. These are
+our own sets, so they guard against getting worse; they do not compare Neuron with other systems.
 
 **Limits.** The sets are small: one fact or one message moves a rate by 3 to 5 points. Some thresholds
 (cross-project recall, the unnamed-concept penalty, the context vote) were tuned on a few hundred
@@ -380,7 +395,6 @@ python -m build                   # wheel + sdist (CI verifies this on every pus
 **Self-checks** (no install needed):
 
 ```bash
-python -c "from neuron.embedder import demo; demo()"; echo "OK"   # embedder routing
 python scripts/neuron_console.py                                    # graph health snapshot
 python scripts/neuron_console.py --watch                           # live monitoring
 ```
@@ -389,7 +403,7 @@ python scripts/neuron_console.py --watch                           # live monito
 
 ```bash
 NS_GRAPHS_DIR=/tmp/neuron-test python -m neuron   # isolated store
-NEURON_SLUG=neuron5 python -m neuron               # side-by-side with another install
+NEURON_SLUG=neuron-dev python -m neuron            # side-by-side with another install
 ```
 
 Architecture, the DB layer, per-client config and cloud/bridge internals are documented in
@@ -407,7 +421,7 @@ Architecture, the DB layer, per-client config and cloud/bridge internals are doc
 | **[docs/DEVELOPER.md](docs/DEVELOPER.md)** | Architecture, memory dynamics, DB layer, per-client config |
 | **[docs/TEAM.md](docs/TEAM.md)** | Running a shared team brain on Turso Cloud |
 | **[docs/BRIDGE.md](docs/BRIDGE.md)** | Exposing Neuron over HTTP for ChatGPT / remote connectors |
-| **[CHANGELOG.md](CHANGELOG.md)** | The full v5 "Synapse" story, release by release |
+| **[CHANGELOG.md](CHANGELOG.md)** | Every release and what changed |
 
 ---
 

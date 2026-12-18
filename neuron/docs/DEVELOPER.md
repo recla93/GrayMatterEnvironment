@@ -17,7 +17,6 @@
 - [MCP Client Configuration](#mcp-client-configuration)
   - [Transport: local stdio vs remote](#transport-local-stdio-vs-remote)
   - [Config by client reference](#config-by-client-reference)
-- [Interactive CLI Mode](#interactive-cli-mode)
 - [Development Setup](#development-setup)
 - [CI/CD](#cicd)
 - [License](#license)
@@ -31,11 +30,10 @@ YOUR MCP CLIENT (OpenCode, Claude Desktop, Cursor, etc.)
      │  calls MCP tools (stdin/stdout)
      ▼
 ┌──────────────────────────────────────────────────────────┐
-│  server.py  (Python) — MCP entry, ~22 tools               │
+│  server.py  (Python) — MCP entry, 17 tools                │
 │  ├── extraction.py — semantic extractor + lexicons        │
 │  ├── curation.py   — quality gate (filler/dup/link fixup) │
-│  ├── search.py / stimulus.py — retrieval + associative     │
-│  │                            stimulus engine             │
+│  ├── search.py     — the recall                           │
 │  ├── funnel.py     — signpost + skill registry            │
 │  └── vector embedding (384-dim, fastembed) · Turso         │
 │      vector_distance_cos() or Python fallback             │
@@ -68,11 +66,10 @@ Neuron/
 │       ├── db.py              # DB tier selector: Turso cloud > local pyturso > sqlite3
 │       ├── models.py          # Node, Link, Graph + episodes + SQLite persistence
 │       ├── registry.py        # GraphRegistry — multi-context, resolve_chain inheritance
-│       ├── server.py          # MCP server — PRODUCTION path (~22 tools, Turso/SQLite)
+│       ├── server.py          # MCP server — PRODUCTION path (17 tools, 3 announced)
 │       ├── extraction.py      # SemanticExtractor + lexicons (split from server.py)
 │       ├── curation.py        # Quality gate: filler/dup drop, link canonicalization
 │       ├── search.py          # Vector + graph retrieval
-│       ├── stimulus.py        # Spreading activation / associative stimulus engine
 │       ├── funnel.py          # Signpost + skill registry (the "door")
 │       ├── clients.py         # Cross-platform client registration engine
 │       ├── setup.py / manage.py / init.py  # `neuron setup|manage|register|doctor` CLIs
@@ -104,11 +101,10 @@ Neuron/
 ├── install.sh                 # Linux entry point → installer engine (POSIX)
 ├── install.ps1                # installer engine (Windows)
 ├── pyproject.toml
+├── docs/                      # DEVELOPER, RELEASING, TEAM, BRIDGE, design notes
 ├── README.md
-├── DEVELOPER.md
 ├── LICENSE
-├── .gitignore
-└── .github/workflows/ci.yml
+└── LICENSE-INTERNAL-USE
 ```
 
 ## Dependencies
@@ -147,7 +143,7 @@ noise at MiniLM's memory. The other choices:
 | model | dim | note |
 |---|---|---|
 | `ibm-granite/granite-embedding-97m-multilingual-r2` (default) | 384 | loaded from its own ONNX (`models.CUSTOM_ONNX`) |
-| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | best recall, heaviest; the scale the thresholds are written on |
+| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | not offered since 2026-12-18 (no better recall than Granite, three times the size); memories built with it keep working; the scale the thresholds are written on |
 | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 384 | the light choice |
 
 Every similarity threshold is written on mpnet's cosine scale and carried to the active model's
@@ -162,17 +158,7 @@ model also set `NS_EMBED_DIM` to match (a mismatch raises on first embed).
 
 ## Fallback Chain
 
-### Installer
-
-| Component | URL 1 | URL 2 | URL 3 | Final |
-|---|---|---|---|---|
-| `rustup-init.exe` | `win.rustup.rs` | `static.rust-lang.org` | GitHub raw | exit 1 |
-| Windows SDK | `fwlink/2120843` | Microsoft mirror | — | skip |
-| MSVC Build Tools | `aka.ms/vs/17/release` | Microsoft mirror | — | 3 tries → GNU MinGW |
-| GNU fallback | — | — | — | exit 1 if GNU fails |
-| pip (mcp, fastembed, pyturso) | PyPI (3 retries) | — | — | exit 1 |
-
-### Runtime (`mcp_server.py`)
+### Runtime (`server.py`)
 
 | Component | Primary | Secondary | Final fallback |
 |---|---|---|---|
@@ -266,7 +252,7 @@ If "virtual threads" exists only in `default`, querying it from `java/spring` st
 
 ### pre_turn shortcut
 
-`neuron_pre_turn(topic, keywords)` is a single-call alternative to `status` + `get_context(compact)`. It returns a one-liner status followed by compact context:
+`pre_turn(topic, keywords)` is a single-call alternative to `status` + `get_context(compact)`. It returns a one-liner status followed by compact context:
 
 ```
 [neuron] ctx=backend turn=14 nodes=42 links=31(active 18)
@@ -275,14 +261,11 @@ links:kotlin_flow-[s]->coroutines|spring_boot-[m]->di | nodes:kotlin_flow(22),sp
 
 Designed for providers without automatic injection hooks (OpenCode, Cursor, etc.) — one call at turn start gives everything needed to answer with memory.
 
-### Concept extraction (heuristic by default, LLM opt-in)
+### Concept extraction
 
-Extraction runs on the per-turn hot path (`auto` tool → `_auto_extract`). Two modes exist:
-
-- **Heuristic only:** `SemanticExtractor` — lexical analysis, token scoring, pattern
-  matching. Zero tokens, deterministic, fast, fully unit-tested. Used by `auto` and `extract`.
-  Server-side LLM extraction was removed — LLM-based extraction is the calling LLM's
-  responsibility via `store_turn`.
+The calling model extracts: it passes facts and their concepts to `store_turn`. The server
+makes no LLM call. `SemanticExtractor` (lexicons and patterns, zero tokens) remains for what
+the model leaves out. The `auto` and `extract` tools were removed in 7.1.0.
 
 ### Keyword normalization and dedup
 
@@ -331,7 +314,7 @@ On Linux/macOS, run from the project venv so `mcp`, `fastembed` and `pyturso` ar
 {
   "mcp": {
     "neuron": {
-      "command": ["cmd", "/c", "%LOCALAPPDATA%\\Programs\\neuron5\\scripts\\run_mcp.bat"],
+      "command": ["cmd", "/c", "%LOCALAPPDATA%\\Programs\\neuron\\scripts\\run_mcp.bat"],
       "type": "local"
     }
   }
@@ -345,7 +328,7 @@ On Linux/macOS, run from the project venv so `mcp`, `fastembed` and `pyturso` ar
   "mcpServers": {
     "neuron": {
       "command": "cmd",
-      "args": ["/c", "%LOCALAPPDATA%\\Programs\\neuron5\\scripts\\run_mcp.bat"]
+      "args": ["/c", "%LOCALAPPDATA%\\Programs\\neuron\\scripts\\run_mcp.bat"]
     }
   }
 }
@@ -550,66 +533,6 @@ stdio→HTTP bridge; Perplexity local MCP is macOS-only (see the subsections abo
 
 ---
 
-## Interactive CLI Mode
-
-Neuron includes a standalone chat mode (`run_interactive.py`) that connects directly to an LLM.
-This is separate from the MCP server — it exists for testing and terminal use.
-
-> **Not the production path.** `run_interactive.py` is powered by `src/neuron/engine.py`,
-> a self-contained engine that reimplements extraction/linking/flash independently of
-> `server.py`. The two do **not** share code and are **not** kept in functional parity:
-> the engine is versioned on its own (historically "v3.1") and may lag the server (v3.3).
-> Edit `engine.py` only for the interactive CLI; for production MCP behaviour edit `server.py`.
-
-### Supported Providers
-
-| Provider | Package | Flag | Default model | Fast model |
-|---|---|---|---|---|
-| **Ollama** (local) | `ollama` | `--provider ollama` | `qwen2.5:14b` | `qwen2.5:3b` |
-| **OpenAI** | `openai` | `--provider openai` | `gpt-4o` | `gpt-4o-mini` |
-| **Azure OpenAI** | `openai` | `--provider azure` | `gpt-4o` | `gpt-4o-mini` |
-| **Anthropic** | `anthropic` | `--provider anthropic` | `claude-sonnet-4-5` | `claude-haiku-3-5` |
-| **Gemini** | `google-generativeai` | `--provider gemini` | `gemini-2.5-pro` | `gemini-2.0-flash-lite` |
-| **Compatible** | `openai` | `--provider compatible --base-url ...` | `mistral` | same as main |
-
-### Provider CLI
-
-```bash
-# Ollama (locale, nessuna API key)
-python scripts/run_interactive.py --provider ollama
-
-# OpenAI
-python scripts/run_interactive.py --provider openai --api-key sk-...
-
-# Anthropic Claude
-python scripts/run_interactive.py --provider anthropic --api-key sk-ant-...
-
-# Compatible (LM Studio, Groq, Perplexity, DeepSeek, vLLM, LiteLLM...)
-python scripts/run_interactive.py --provider compatible --base-url http://localhost:1234/v1
-```
-
-### API Key Resolution
-
-Keys are resolved in this order (see `resolve_key()` in `run_interactive.py`):
-
-1. `--api-key` CLI argument
-2. Environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AZURE_OPENAI_API_KEY`)
-3. `~/.neuron/config.json` (saved with `--save-config`)
-
-### In-Chat Commands
-
-| Command | Action |
-|---|---|
-| `/neuron status` | Graph state |
-| `/neuron summary` | Graph summary |
-| `/neuron prune` | Prune tangential links |
-| `/neuron flash` | Toggle semantic flashbacks |
-| `/neuron export` | Export graph as JSON |
-| `/neuron reset` | Clear graph |
-| `/exit` or Ctrl+C | Exit |
-
----
-
 ## Development Setup
 
 ```bash
@@ -623,8 +546,6 @@ pip install -e .[dev]
 
 ```bash
 python -m neuron                      # Start MCP server (stdio)
-python scripts/run_interactive.py     # Start interactive chat
-python scripts/run_interactive.py --provider ollama  # Chat with local LLM
 ```
 
 ### Windows installer and GUI
@@ -658,40 +579,21 @@ python -m compileall src/
 
 ## CI/CD
 
-Two workflows:
+Workflows, in the umbrella repository:
 
 - **`.github/workflows/ci.yml`** (on push / PR): a `test` job on `windows-latest`
   (caches the fastembed ONNX model, `pip install -e .[dev]`, byte-compiles `src/`,
   runs `pytest tests/ -v`) and a `build` job on `ubuntu-latest` that runs
   `python -m build` and verifies the resulting wheel imports `neuron`.
-- **`.github/workflows/release.yml`** (on tag `v*`): builds the Windows
-  `pyturso` wheels (matrix 3.10–3.14), builds the Neuron wheel + sdist, and
-  publishes a GitHub Release with all assets attached. See
-  [INSTALL.md](../INSTALL.md) for how those assets are consumed.
+- **`release-neuron.yml`** (on tag `neuron-v*`): suite, Windows `pyturso` wheel, Neuron
+  wheel and sdist, GitHub Release. `mirror.yml` then publishes it on `recla93/Neuron`.
 
-### Releasing
-
-1. Bump `__version__` in `src/neuron/__init__.py` (the single source of truth;
-   `pyproject.toml` reads it dynamically and the MCP server reports it). Follow
-   semver: PATCH for fixes, MINOR for features, MAJOR for breaking/behavior changes.
-2. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new
-   `## [X.Y.Z] - <date>` heading and fill in Added/Changed/Fixed/Removed.
-3. Run the full test suite (`scripts/run_tests.ps1`) and do a clean-machine install
-   smoke test via the Neuron Control Center → Setup / Manage. If you build the
-   wheel/sdist locally to test, delete `build/`, `dist/`, and `src/*.egg-info`
-   first — a stale `build/` staging dir or a cached `egg-info/SOURCES.txt` can
-   bundle old files (CI builds from a fresh checkout, so the tagged Release is
-   unaffected). Sanity-check the artifacts: the wheel should contain only the
-   `neuron` package, and the sdist should not ship `CLAUDE.md` or any `.db` file.
-4. Tag and push: `git tag vX.Y.Z && git push --tags`. `release.yml` builds the
-   prebuilt PyTurso wheels and publishes the GitHub Release.
-5. To bump `pyturso`, change the pin in `pyproject.toml` **and** the version in
-   `release.yml`'s `build-pyturso-win` job together.
+Steps and version places: [RELEASING.md](RELEASING.md), the only release guide.
 
 ### Deploy / sync to the active install
 
 The MCP server actually used by clients runs from a **separate install dir**
-(`%LOCALAPPDATA%\Programs\neuron5`), populated by `install.ps1`. That installer also sets up
+(`%LOCALAPPDATA%\Programs\neuron`), populated by `install.ps1`. That installer also sets up
 the toolchain (Rust/MSVC), creates the venv and installs deps — heavy, and not what you want
 for a quick "push my code edits to the install" loop. Use `scripts/deploy.ps1` for that:
 
@@ -714,30 +616,6 @@ or `logs\`, verifies by importing `neuron.server` **from the venv**, and confirm
 `__version__` matches source. This replaces hand-copying and keeps source ↔ install from drifting
 between releases. (`-Prune` is now a no-op — a wheel reinstall already replaces stale files.)
 
-## Running v4 and v5 "Synapse" side by side
-
-Neuron ships as two active lines: **v4.x** (the stable line, `master`) and **v5.x "Synapse"**
-(this branch — associative-memory engine: Hebbian links, spreading activation, drift, sleep-mode).
-They are designed to coexist on one machine as **separate MCP servers with isolated memory**, because
-v5 changed the DB schema and the default embedding model — a shared graph store would corrupt each
-other's vectors. Nothing in the package needs renaming; the two lines differ only in *install
-identity*:
-
-| Axis | v4 | v5 "Synapse" |
-|---|---|---|
-| Version | `4.x` | `5.x` (current: **5.3.1**) |
-| MCP server name (`Server(...)`) | `neuron` | `neuron5` |
-| Default graph store | `%LOCALAPPDATA%\neuron\graphs` | `%LOCALAPPDATA%\neuron5\graphs` |
-| Install dir (target) | `%LOCALAPPDATA%\Programs\neuron` | `%LOCALAPPDATA%\Programs\neuron5` |
-| MCP client config key | `neuron` | `neuron5` |
-
-Each install is a self-contained directory with its own venv, so `import neuron` never clashes — the
-isolation is purely at the install/registration layer plus the distinct default store dir (baked into
-`_default_graphs_dir()` on this branch). Register both in the client's MCP config under different keys
-(`neuron` → v4's `run_mcp.bat`, `neuron5` → v5's) and they appear as two independent memories. Override
-either store with `NS_GRAPHS_DIR` if you want a custom location. See `TASKLIST.md` T39 for the
-remaining install-layer wiring (deploy target dir + installer registration name).
-
 ## Memory dynamics (v5 "Synapse")
 
 v5 turns the graph from a tagged store into an associative memory. All of the below
@@ -747,26 +625,16 @@ live in `src/neuron/models.py` (pure graph logic) and `src/neuron/server.py` (wi
 them accrues `co_activation_count` — at most once per `HEBBIAN_COOLDOWN` (2) turns — and its
 weight is promoted `tangential→medium→strong` at 3 and 8. Promotion is monotone (a stale
 concurrent writer can only raise it). `Graph.reinforce_coactivation()`, called from
-`store_turn`/`auto`. Schema: `links.co_activation_count`.
+`store_turn`. Schema: `links.co_activation_count`.
 
 **Composite retrieval ranking (E2.2).** `get_context` ranks nodes by
-`RANK_WEIGHTS = sim·0.5 + salience·0.3 + recency·0.2` (tunable) instead of weight→recency, so a
+`RANK_WEIGHTS = sim·0.5 + salience·0.3 + recency·0.2 + trust·0.1` (tunable) instead of weight→recency, so a
 salient neighbour surfaces even without a direct vector match. Auto-consolidation protects
 nodes with `salience ≥ CONSOLIDATE_PROTECT_SALIENCE` (8) from being merged.
 
-**Spreading activation (E2.3).** `Graph.spreading_activation(seeds, k=2)` propagates activation
-along links, each hop weighted by `link_strength × (1 + salience/max) × decay`. Hebbian-strong
-links carry more; `decay<1` and small `k` prevent flooding. It's the engine behind the flashes
-and the pre-staged stimulus.
-
-**Unified flashes (E2.4).** The three heuristics — 💤 dormant pulse, 🔗 cross-domain spark,
-⚡ creative leap — now feed one selector: spreading activation scores the in-graph candidates and
-only the **top-2** are emitted (`_build_context_window`). Cross-domain stays a distinct signal
-(the engine is single-graph). A future "Option B" (engine as the primary generator) is noted in
-the code.
-
-**Piggyback stimulus (E2.5): parked on 2026-11-14.** Without a model to judge relevance it
-showed off-topic facts; see `work/design/PARCHEGGIO.md` for what it did and when it may return.
+**Stimulus, flashes, spreading activation (E2.3-E2.5): removed.** Parked on 2026-11-14, deleted on
+2026-12-18: without a model to judge relevance they showed off-topic concepts. Gray Matter's flash
+(`forgotten(facts=true)`) is another thing, and stays.
 
 **Cross-context drift (E3.1/E3.2).** When a node from another *visited* context surfaces
 alongside the current keywords (via the cross-domain spark), Neuron forms an implicit `drift`
@@ -781,8 +649,7 @@ the normal views and surfaces only on `get_context(depth≥3)`, rendered `target
 stimulus on 2026-11-14 (`work/design/PARCHEGGIO.md`). Schema: `meta.last_active_timestamp`.
 
 **Testing each** (all real-dep-free except where noted): `tests/test_hebbian.py`,
-`test_composite_ranking.py` (needs mcp/fastembed), `test_spreading.py`, `test_core.py`
-(flash cap), `test_stimulus_piggyback.py` (needs mcp/fastembed), `test_drift.py`, `test_sleep.py`.
+`test_composite_ranking.py` (needs mcp/fastembed), `test_core.py`, `test_drift.py`, `test_sleep.py`.
 Tuning knobs are the module constants above — calibrate on real data.
 
 ## License
@@ -795,7 +662,7 @@ Neuron keeps the graph small so search stays fast, rather than reaching for an
 approximate-nearest-neighbour index too early.
 
 **Consolidation.** `neuron consolidate` (or the `consolidate` MCP tool) merges
-near-duplicate concepts (cosine > 0.85, configurable) and archives low-salience
+near-duplicate concepts (cosine > 0.85 from the CLI, 0.95 from the tool, configurable) and archives low-salience
 orphans to a recoverable `_graveyard` table. Enable the automatic pass by setting
 `NS_CONSOLIDATE_AUTO=1` — it then runs every 20 turns after a save. Merges are
 salience-aware (`protect_salience`) so important nodes are never absorbed, and
@@ -807,9 +674,7 @@ O(N) per query in the *active context* (search is context-scoped, so N is the
 nodes of one context, not the whole store). Missing vectors are computed once and
 cached/persisted (never re-embedded per search).
 
-**When to introduce an ANN index.** Stay on the linear scan until a single
-context regularly exceeds **~10–20k nodes** and query latency becomes noticeable.
-At that point add an approximate index on `node_vectors` (libSQL/Turso
-`libsql_vector_idx` / DiskANN) to move from O(N) to sub-linear search. Before then
-it is over-engineering: pruning + consolidation + context scoping keep N well
-under that range for normal use.
+**When to introduce an ANN index.** A context holds at most `NEURON_MAX_NODES` concepts
+(1000 by default, 5000 at most), so the linear scan is enough for concepts. Facts have no cap:
+they are scanned with numpy. If a shared memory makes that latency noticeable, add an approximate index on `node_vectors` (libSQL/Turso
+`libsql_vector_idx` / DiskANN) to move from O(N) to sub-linear search.

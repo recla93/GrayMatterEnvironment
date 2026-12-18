@@ -1,24 +1,40 @@
 # Gray Matter Environment — overview
 
-> The Gray Matter Environment is a suite of three MCP tools that give AI assistants
-> persistent memory and a structured knowledge base. One gateway, full power.
+> Persistent memory for AI assistants, behind one MCP connector: Neuron remembers, Gray
+> Matter connects it to your clients. NeuRAG, the knowledge base, is paused since 2026-12-02.
 
 ## What it is
 
-Gray Matter is a **gateway/proxy** that sits between your AI client (Claude Desktop, Cursor, VS Code, OpenCode, Gemini CLI, Windsurf, etc.) and two specialized backends:
+Gray Matter is a **gateway/proxy** that sits between your AI client (Claude Desktop, Cursor, VS Code, OpenCode, Gemini CLI, Windsurf, etc.) and the memory:
 
-- **Neuron** — persistent semantic memory. A concept graph that remembers what matters across sessions: keywords, links, domains, salience, trust, 384-dim vector embeddings. It learns from use and decays forgotten topics naturally.
-- **NeuRAG** — hierarchical knowledge base. A structured vault of chunked documents with vector search, organized in a godnode/fundamental/specialization tree. Features auto-ingest, AST-aware chunking, Turso auto-provision, and cross-linking.
+- **Neuron** — persistent semantic memory. Typed facts (decisions, fixes, procedures, the user and their habits) indexed by a graph of concepts. A newer fact replaces an older one; unused concepts fade, facts do not.
+- **NeuRAG** (paused: installed and served only with `GM_WITH_NEURAG=1`) — hierarchical knowledge base. A structured vault of chunked documents with vector search, organized in a godnode/fundamental/specialization tree. Features auto-ingest, AST-aware chunking, Turso auto-provision, and cross-linking.
 
-The client connects to **one MCP server** (Gray Matter). GM discovers, manages, and proxies to Neuron and NeuRAG as worker subprocesses. You get the power of three tools with one configuration entry.
+The client connects to **one MCP server** (Gray Matter). GM discovers, manages, and proxies to Neuron and NeuRAG as worker subprocesses. You configure one entry.
+
+## The goal
+
+**The user never has to say the same thing twice.**
+
+In a new chat or deep into a long one, the model gets what the user would otherwise repeat: the scope of the work,
+bugs already met and how they were cured, procedures, technical notes, decisions and their reasons.
+
+- **Keep it in the memory, not in the context.** A context full of everything costs tokens and blurs the model. The memory
+  holds it all and hands over only what serves now.
+- **What it hands over must be true today.** A fact that was replaced leads to the one in force.
+- **It settles with use.** What proved useful in real work tunes what is shown next.
+- **Usage data is the user's.** It is kept on their machine. Sharing it is their choice, never a default.
+
+An infallible memory is the direction, not a promise. The measure is simple: how often the user had to repeat something
+the memory already knew.
 
 ## When to use it
 
 - You want your AI assistant to **remember** across sessions (not start cold every time)
-- You have a **knowledge base** (docs, notes, code) you want the assistant to search
-- You want **cross-store intelligence**: Neuron's memory enriches NeuRAG's search, and vice versa
-- You want **semantic flashes** — lateral associations that simulate analogical thinking
-- You want **auto-ingest** — scan a folder and build a knowledge base automatically
+- You work on the **same projects for days or weeks**, in many separate chats
+- You use **more than one client** and want them to share what they learned
+
+When it is not worth it: [Guided use](../GuidedUse.md#when-it-helps-and-when-it-does-not).
 
 ## How it fits together
 
@@ -69,28 +85,23 @@ gray-matter status                              # registered servers with tool l
 ### Use from your AI client
 
 ```
-gray_matter_pulse(topic="your topic")           # unified memory + knowledge call
+pre_turn(topic="your topic")                    # what the memory holds; the hooks do it at every message
 ```
 
 ### Or standalone
 
 ```bash
-# Neuron only
-pip install neuron
-neuron register
-
-# NeuRAG only
-pip install neurag
-python -m neurag.server
+# Neuron only, from a checkout of its repository
+sh install.sh --no-gm       # Windows: .\install.ps1 --no-gm
 ```
 
 ## Projects
 
 | Project | Role | Version | License |
 |---|---|---|---|
-| Gray Matter | Gateway/orchestrator | 1.1.2 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
-| Neuron | Semantic memory | 6.1.2 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
-| NeuRAG | Knowledge base | 1.2.2 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
+| Gray Matter | Gateway/orchestrator | 1.12.0 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
+| Neuron | Semantic memory | 7.1.0 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
+| NeuRAG | Knowledge base (paused) | 1.9.3 | PolyForm NC 1.0.0 or Internal Use 1.0.0 |
 
 ## Documentation map
 
@@ -103,7 +114,6 @@ python -m neurag.server
 | [TOOLS.md](TOOLS.md) | Complete MCP tool reference |
 | [CLI.md](CLI.md) | All command-line commands |
 | [CONFIGURATION.md](CONFIGURATION.md) | Environment variables and config knobs |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Internal design and data flow |
 | [DATA.md](DATA.md) | Database schemas and storage paths |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common issues and fixes |
 | [TECHNOLOGY.md](TECHNOLOGY.md) | Technology choices: why each tool was picked |

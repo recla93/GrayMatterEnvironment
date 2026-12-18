@@ -1,14 +1,13 @@
 # Getting started — end-to-end tutorial
 
-> Install → check → first memory → first knowledge → the control center.
+> Install → check → first memory → the control center.
 > About 10 minutes. Every step shows what you should see.
 
 ## Prerequisites
 
 - Python 3.10 or later (the installer can install it for you)
 - An MCP client: Claude Desktop, Claude Code, Cursor, VS Code, OpenCode, …
-- RAM: about 2.5 GB for the suite with the default model, so 8 GB minimum and
-  16 GB comfortable; on a weak laptop choose MiniLM at install (about 1.5 GB)
+- RAM: about 1 GB for the suite with the default model
 
 ## Step 1: install
 
@@ -20,7 +19,7 @@
 | This repository (`GrayMatterEnvironment`) | double-click `gray_matter\install.cmd` | `sh gray_matter/install.sh` |
 
 It finds or installs Python, creates **one shared venv**, installs Gray Matter +
-Neuron + NeuRAG, registers **only the gateway** (`gray-matter`) in every MCP client
+Neuron, registers **only the gateway** (`gray-matter`) in every MCP client
 it detects (with `.bak` backups), deploys the memory hooks, and puts a
 **Gray Matter** shortcut on the desktop.
 
@@ -31,9 +30,9 @@ git clone https://github.com/recla93/GrayMatterEnvironment.git
 cd GrayMatterEnvironment
 
 # Windows: pyturso comes from the vendored wheels
-pip install --find-links neuron/vendor -e gray_matter -e neuron -e neurag
+pip install --find-links neuron/vendor -e gray_matter -e neuron
 # macOS / Linux
-pip install -e gray_matter -e neuron -e neurag
+pip install -e gray_matter -e neuron
 
 gray-matter install          # register the gateway in your MCP clients
 ```
@@ -50,14 +49,13 @@ You should see a block of `[ok]` lines about the installation (registry, hooks,
 client entries, versions, processes), then:
 
 ```
-Gray-Matter v1.8.0 — awake
+Gray-Matter v1.12.0 — awake
   cache: 0 entries | bridges: 0
   [ok] neuron (alive, collab) worker+
-  [ok] neurag (alive, collab) worker+
 ```
 
 Every `[!!]` line comes with the fix on the line below it (`->`). Right after a
-start NeuRAG may be missing for a few seconds: its worker is still loading the
+start Neuron may be missing for a few seconds: its worker is still loading the
 model. If you see `[DEAD]`, run `gray-matter stop` then `gray-matter start`.
 
 ## Step 3: the memory loop
@@ -79,74 +77,18 @@ store_turn(facts=[{
 ```
 
 A fact is one sentence with its why. `kind` is one of `progress`, `decision`,
-`fix`, `fact`, `idea`, `user`, `habit`; `concepts` are 1-5 nouns that index it.
+`fix`, `fact`, `idea`, `user`, `habit`, `procedure`, `pending`, `measure`,
+`limit`, `surprise`; `concepts` are 1-5 nouns that index it.
 A fact that changes an older one passes `supersedes="<its id>"`: nothing is
 deleted, the old one stops being shown.
 
-3. When a recalled fact helped, `confirm(facts=["#0a1b2c3d"])` tells the memory so.
+3. Nothing to confirm: the hook reads the reply and counts the facts it used.
 
 With Claude Code the installer also adds two hooks: one brings the memory in
 before your message is read, the other checks at the end of a turn that the facts
 were saved.
 
-## Step 4: index your documents
-
-Ask your AI, or call directly:
-
-```
-knowledge_ingest(path="/path/to/your/docs")
-```
-
-It returns a job id at once and works in the background (`knowledge_ingest_status`
-to follow it). It creates nodes from the folder tree, chunks, embeddings and
-links. Documents only by default (`.md .txt .pdf .docx`); add `code=true` for
-source code. Re-ingesting a file replaces its chunks.
-
-From the terminal the same is:
-
-```bash
-neurag ingest /path/to/your/docs
-```
-
-## Step 5: ask your documents
-
-```
-knowledge_query(query="how to configure logging", top_n=3)
-```
-
-Ask in the **language of the documents**: a question in another language finds
-much less. Each result shows its node, source and date; at equal relevance the
-newer document wins.
-
-Old material you want to keep but not see every time can be declared history:
-
-```bash
-neurag archive "old-notes"            # out of normal search (unless it is the best match), never deleted
-neurag archive "old-notes" --restore  # back again
-```
-
-`knowledge_query(..., archive=true)` still searches it.
-
-## Step 6: memory + knowledge together
-
-```
-gray_matter_pulse(topic="logging")
-```
-
-One call: the memory's facts, the knowledge excerpts, the **bridges** you saved
-between a memory concept and a knowledge node, and sometimes a **flash** — an old
-idea or decision related to the topic.
-
-A bridge is created on purpose, never automatically:
-
-```
-gray_matter_bridge(neuron_concept="logging", neurag_node="observability",
-                   rationale="our logging rules live in the observability notes")
-```
-
-The NeuRAG end must be an existing node, by its exact name.
-
-## Step 7: the control center
+## Step 4: see and correct what it knows
 
 Open the **Gray Matter** shortcut on the desktop, or run `gray-matter gui`.
 
@@ -168,7 +110,71 @@ If a banner says the control center **lost its server**, its process was closed 
 usually by a reinstall, which stops every process of the venv. Close the window
 and open Gray Matter again.
 
-## Step 8: uninstall (optional)
+## Optional: your documents, with NeuRAG
+
+> **NeuRAG is paused since 2026-12-02**: models did not use it and it costs about 0.7 GB of RAM.
+> Everything in this section needs an install with `GM_WITH_NEURAG=1`.
+
+### Index
+
+Ask your AI, or call directly:
+
+```
+knowledge_ingest(path="/path/to/your/docs")
+```
+
+It returns a job id at once and works in the background (`knowledge_ingest_status`
+to follow it). It creates nodes from the folder tree, chunks, embeddings and
+links. Documents only by default (`.md .txt .pdf .docx`); add `code=true` for
+source code. Re-ingesting a file replaces its chunks.
+
+From the terminal the same is:
+
+```bash
+neurag ingest /path/to/your/docs
+```
+
+### Ask
+
+```
+knowledge_query(query="how to configure logging", top_n=3)
+```
+
+Ask in the **language of the documents**: a question in another language finds
+much less. Each result shows its node, source and date; at equal relevance the
+newer document wins.
+
+Old material you want to keep but not see every time can be declared history:
+
+```bash
+neurag archive "old-notes"            # out of normal search (unless it is the best match), never deleted
+neurag archive "old-notes" --restore  # back again
+```
+
+`knowledge_query(..., archive=true)` still searches it.
+
+### Memory and knowledge together
+
+The pulse and the bridges are Gray Matter's own tools: `GM_TOOLS=all` announces them.
+
+```
+gray_matter_pulse(topic="logging")
+```
+
+One call: the memory's facts, the knowledge excerpts, the **bridges** you saved
+between a memory concept and a knowledge node, and sometimes a **flash** — an old
+idea or decision related to the topic.
+
+A bridge is created on purpose, never automatically:
+
+```
+gray_matter_bridge(neuron_concept="logging", neurag_node="observability",
+                   rationale="our logging rules live in the observability notes")
+```
+
+The NeuRAG end must be an existing node, by its exact name.
+
+## Uninstall
 
 ```bash
 gray-matter uninstall                 # the app only
@@ -182,13 +188,14 @@ The memory is never deleted without `--purge-data`.
 ## What just happened
 
 1. **Gray Matter** runs as a background daemon. Your AI client sees one MCP server,
-   `gray-matter`, and through it every tool of Neuron and NeuRAG.
+   `gray-matter`, with three tools: `pre_turn`, `store_turn`, `switch_context`.
 2. **Neuron** keeps the memory of your conversations as typed facts, indexed by
    concepts. It starts empty.
-3. **NeuRAG** keeps the knowledge from your documents, dated, in a tree of nodes.
-4. **Bridges** are the links you make between the two; Gray Matter keeps them.
+3. **NeuRAG**, the knowledge from your documents, is paused and not installed.
 
 ## Next steps
+
+- [Guided use](../GuidedUse.md) — when the memory helps, and when it does not
 
 - [Tools](TOOLS.md) — every tool and parameter
 - [CLI](CLI.md) — the same from the terminal

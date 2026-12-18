@@ -124,7 +124,7 @@ grows; idle ones decay.
 
 ### Option A — One-click installer (recommended)
 
-This repo bundles Neuron + NeuRAG. Double-click the installer — Python is
+This repo bundles Neuron (NeuRAG is paused: `GM_WITH_NEURAG=1` adds it). Double-click the installer — Python is
 bootstrapped if missing, one venv is created, the gateway is registered in your
 MCP clients, hooks are deployed, and a **Gray Matter GUI** shortcut appears on
 the Desktop.
@@ -164,9 +164,11 @@ entries) and deploys per-client hooks.
 
 Once installed, your AI client can call:
 
-- **`gray_matter_pulse(topic)`** — the unified memory + knowledge call
-- **Any Neuron/NeuRAG tool** — passed through transparently (e.g. `store_turn`,
-  `knowledge_query`, `knowledge_index`)
+- **`pre_turn`** — the facts that matter, before the reply (the hook does it at each message)
+- **`store_turn`** — what is worth not repeating, after the reply
+- **`switch_context`** — another project or topic
+
+Every other tool is callable by name.
 
 ### Teardown
 
@@ -201,18 +203,18 @@ Since 2026-11-14 these are not announced to the model (I/O contract: it sees `pr
 Republished with their original names and schemas (`mcp__gray-matter__pre_turn`, …):
 
 `pre_turn`, `store_turn`, `switch_context` announced; `confirm`, `status`,
-`list_contexts`, `help`, `skill` and Neuron's admin tools (`get_context`,
-`find_candidates`, `forgotten`, `recall`, `dismiss`, `vector_search`, `merge`,
-`consolidate`, `prune`, `export`, `reset`, …) reachable by name.
+`list_contexts`, `help` and Neuron's admin tools (`get_context`, `find_candidates`,
+`forgotten`, `recall`, `dismiss`, `retire`, `summary`, `merge`, `consolidate`,
+`export`) reachable by name.
 
 </details>
 
 <details>
 <summary><strong>Pass-through: NeuRAG tools</strong></summary>
 
-Announced: `knowledge_query`, `knowledge_ingest`, `knowledge_ingest_status`,
-`knowledge_status`, `knowledge_tree`, `knowledge_confirm`, `knowledge_skill`.
-Admin, reachable by name: `knowledge_archive`, `knowledge_neighbors`,
+Only with `GM_WITH_NEURAG=1` (NeuRAG is paused). Announced: `knowledge_query`.
+Reachable by name: `knowledge_ingest`, `knowledge_ingest_status`, `knowledge_status`,
+`knowledge_tree`, `knowledge_confirm`, `knowledge_skill`, `knowledge_archive`, `knowledge_neighbors`,
 `knowledge_related`, `knowledge_link_graph`, `knowledge_health`,
 `knowledge_rebuild_links`, `knowledge_reindex`, `knowledge_rename_node`,
 `knowledge_remove_node`, `knowledge_import`, `knowledge_index`,
@@ -274,7 +276,7 @@ Every parameter: [../docs/TOOLS.md](../docs/TOOLS.md).
 | `gray-matter config list` | Show all tunable knobs |
 | `gray-matter config set <key> <value>` | Set a knob |
 | `gray-matter config get <key>` | Get a knob value |
-| `gray-matter cloud` | Connect to Turso Cloud (interactive) |
+| `gray-matter cloud setup\|wire\|status\|teardown` | Turso Cloud storage |
 | `gray-matter mode <collaborate\|separate>` | Set all servers to collaborate or separate |
 | `gray-matter isolate <name>` | Exclude a server from the combined pulse |
 | `gray-matter collaborate <name>` | Put a server back into the combined pulse |
@@ -302,7 +304,7 @@ gray_matter/
 ├── installer.py       # Pure install plan (no side effects)
 ├── uninstaller.py     # Pure uninstall plan (no side effects)
 ├── clients.py         # MCP client config detection + registration
-├── settings.py        # Tunable knobs (flash rate, cache TTL, prewarm, ...)
+├── settings.py        # Tunable knobs (cache TTL, prewarm, ...)
 ├── catalog.py         # GUI command catalog (introspects argparse, no hardcoded lists)
 ├── gme.py             # Tool registry (GME): multi-venv discovery, health tracking
 ├── shortcut.py        # Desktop shortcut creation (cross-platform: .lnk/.command/.desktop)
@@ -311,7 +313,7 @@ gray_matter/
 ├── webgui.html        # Control center page (sections, graph view, IT/EN)
 ├── bridge.py          # HTTP bridge for remote connectors (ChatGPT, Perplexity)
 ├── _env.py            # Credential sanitization (shared with Neuron/NeuRAG)
-└── tests/             # Test suite (34 tests)
+└── tests/             # Test suite
 ```
 
 **Key design decisions:**
@@ -331,7 +333,7 @@ gray_matter/
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest tests/ -q     # 34 tests, no network required
+python -m pytest tests/ -q     # no network required
 ```
 
 Key test modules: `test_executor.py`, `test_installer.py`, `test_uninstaller.py`,
@@ -368,10 +370,10 @@ gray-matter config get flash_min_gap
 | Env var | Default | What it controls |
 |---|---|---|
 | `GM_PREWARM` | `"1"` | Set `"0"` to disable worker pre-warming |
-| `GM_HOME` | `%USERPROFILE%\GrayMatterEnvironment\graymatter` (Win) / `~/.local/share/GrayMatterEnvironment/graymatter` | Gray Matter's data folder |
+| `GM_HOME` | `%USERPROFILE%\GrayMatterEnvironment` (Win) / `~/.local/share/GrayMatterEnvironment` | The suite folder; Gray Matter's data is in its `graymatter/` |
 | `GM_NO_UPDATE_CHECK` | unset | Set `"1"` to stop the daily update notice. Once a day the first session sends one anonymous GET to the public GitHub releases of this repo (no id, no data of yours) and, if an installed tool is behind, names it with its release page. It never downloads or installs anything. |
 | `GM_TOOLS` | `core` | `all` also announces Gray Matter's own tools (`gray_matter_pulse`, `_status`, `_bridge`) |
-| `GRAY_MATTER_BRIDGES` | `<GM_HOME>/bridges.db` | Override bridges store path |
+| `GRAY_MATTER_BRIDGES` | `<GM_HOME>/graymatter/bridges.db` | Override bridges store path |
 
 ### Hardcoded constants (edit in source)
 

@@ -1,5 +1,7 @@
 # Il cervello — mappa e criteri
 
+> **History, not current behaviour** (2026-12-18): the modes, `state_*` and `brainstorm` described here were removed.
+
 Il sistema (Gray Matter + Neuron + NeuRAG) letto come un cervello. È una
 **bussola di progetto, non un'architettura**: serve a decidere dove va una
 capacità nuova, non a descrivere il codice. Per *cosa* è stato costruito e

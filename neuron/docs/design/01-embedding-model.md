@@ -1,6 +1,6 @@
 # ADR-001: Modello di embedding configurabile e multilingua (EN + IT)
 
-**Stato:** Accepted (2026-07-08)
+**Stato:** Superseded (2026-12-11): the default is now `ibm-granite/granite-embedding-97m-multilingual-r2`, see `models.DEFAULT_EMBED_MODEL`
 **Data:** 2026-07-07
 **Deciders:** recla93 (owner)
 **Fase roadmap:** 0 (fondazione)

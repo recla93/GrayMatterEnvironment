@@ -31,15 +31,15 @@
 - **Sentence-transformers (PyTorch):** ~2GB dependency. Heavy for what amounts to 384-dim vectors.
 - **TF-IDF only:** No semantic understanding. "Spring Boot" and "spring framework" are unrelated.
 
-**Choice:** ONNX Runtime + fastembed, lazy-loaded on first use. Each store has the default its bench chose: Neuron `ibm-granite/granite-embedding-97m-multilingual-r2` (384-dim, since 2026-12-11), NeuRAG `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, better on documents). NeuRAG follows `NS_EMBED_MODEL` when its own `NEURAG_EMBED_MODEL` is unset.
+**Choice:** ONNX Runtime + fastembed, lazy-loaded on first use. Each store has the default its bench chose: Neuron `ibm-granite/granite-embedding-97m-multilingual-r2` (384-dim, since 2026-12-11), NeuRAG `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, better on documents). The two spaces are never compared.
 
-**Why:** ONNX runs on CPU without PyTorch. Model is ~130MB, downloads once. fastembed wraps it cleanly. TF-IDF kept as transparent fallback if ONNX unavailable.
+**Why:** ONNX runs on CPU without PyTorch. The default model is 370 MB, downloaded once. fastembed wraps it cleanly. TF-IDF kept as transparent fallback if ONNX unavailable.
 
 **Accepted limits:** Multilingual model (switched 2026-07-20 from the earlier English-only `all-MiniLM-L6-v2` so Italian + English memory live in one comparable space). Small model trades accuracy for speed (acceptable for retrieval-augmented use). Overridable via `NS_EMBED_MODEL` — changing it invalidates stored vectors (must match on read).
 
 ---
 
-## 3. IPC: length-prefixed TCP
+## 3. Workers: persistent processes
 
 **Problem:** Gray Matter orchestrator needs to call Neuron and NeuRAG tools without blocking the main event loop.
 
@@ -48,11 +48,11 @@
 - **HTTP/REST:** Overkill for same-machine. Added framework dependency.
 - **Subprocess pipes:** Fragile on Windows, no multiplexing.
 
-**Choice:** Persistent worker processes with length-prefixed TCP on localhost (port 0 = auto-assign).
+**Choice:** Persistent worker processes that exchange JSON lines on stdin/stdout. The daemon itself answers the CLI and the control center on a local channel: a pipe of the current user on Windows, a local port elsewhere.
 
-**Why:** Workers stay warm (import cost paid once). Length-prefixed framing is trivial to implement. `_worker_for` does lazy spawn + respawn on death.
+**Why:** Workers stay warm (import cost paid once). `_worker_for` does lazy spawn + respawn on death.
 
-**Accepted limits:** F1 bug (IPC read assumed single `recv` for length bytes) was fixed but pattern is fragile if message > 64KB. Not a concern for tool responses.
+**Accepted limits:** one call at a time for each worker (`asyncio.Lock`).
 
 ---
 
@@ -80,7 +80,7 @@
 - **Mount all three as sub-servers in MCP config:** Each client mounts neuron, neurag, gray_matter separately. Verbose, fragile.
 - **Proxy via HTTP:** Extra hop, loses stdio transport.
 
-**Choice:** Gray Matter binds once (stdio or TCP :9876), re-publishes all 33 tools from Neuron + NeuRAG under their original names.
+**Choice:** Gray Matter binds once (stdio or TCP :9876), re-publishes the tools its servers announce (Neuron: `pre_turn`, `store_turn`, `switch_context`) under their original names. The others answer when called by name.
 
 **Why:** One connection to manage. Tools keep their names (no aliasing confusion). Worker processes handle the sub-calls internally.
 
@@ -104,16 +104,14 @@
 
 ---
 
-## 7. Hebbian bridges: cross-store learning
+## 7. Bridges: links between memory and knowledge
 
-**Problem:** NeuRAG knows facts, Neuron knows episodic context. No link between them. "This chunk relates to that concept" is never persisted.
+**Problem:** NeuRAG holds documents, Neuron holds what happened. "This document relates to that concept" was never kept.
 
 **Alternatives rejected:**
-- **Explicit user commands:** User must manually call `bridge` every time. Doesn't scale.
-- **Embedding proximity:** Unreliable cross-store cosine comparison.
+- **A bridge created by every pulse:** tried first. A topic in common is not a relation: it made false bridges (ADR-016).
+- **Embedding proximity:** the two stores use different models, their cosines are not comparable.
 
-**Choice:** Bridge auto-learning: when `pulse` finds both a Neuron context hit and a NeuRAG knowledge hit on the same topic, GM creates a bridge link with initial weight 1.0. Repeated co-occurrence bumps weight (Hebbian: "fire together, wire together"). Bridges inactive 7+ turns decay.
+**Choice:** a bridge is made on purpose: by `gray_matter_bridge`, by `gray-matter promote`, or in the control center. Showing it raises its weight; after 7 days unused it loses weight and is then removed.
 
-**Why:** Organic knowledge graph growth without user intervention. Weight is a proxy for relevance.
-
-**Accepted limits:** Bridge quality depends on topic overlap between stores. False bridges possible if topic is too generic. Decay is turn-based, not time-based.
+**Accepted limits:** nothing links by itself. Bridges matter only with NeuRAG, which is paused.
