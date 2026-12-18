@@ -1,6 +1,23 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **The recall has weights tuned for Granite**, no longer mpnet's carried to its scale: the
+  message's own wording counts more, a named concept less, and a fact may trail the best one by
+  more. It finds more of the facts a message needs, and shows about 10% more facts.
+- **Recall in half the time, and a lighter worker**: p50 274 -> 152 ms, p95 400 -> 227, RAM
+  862 -> 714 MB, on 300 real messages with the same answers as before (the weights came after).
+- **A failed read is an error, not an empty memory.** A fact table that could not be read looked
+  like a memory without facts. One damaged graph is now skipped with a warning, and the others
+  still answer.
+- `consolidate` that drops orphans stops when its backup fails or cannot be taken.
+- A refused turn no longer uses up a turn number; a lock guards the recall cache.
+- mpnet is no longer offered by the installers: it recalls no better than Granite, for 1.0 GB
+  instead of 370 MB. A memory built with it keeps it.
+- Removed the code of the stimulus parked on 2026-11-14 (`stimulus.py`, spreading activation)
+  and the SQL path of the concept search, which no caller used.
+- Bench: the default model is Granite, and so are the saved results.
+- `pre_turn` takes `_brief` from Gray Matter's hook: facts the session saw long ago come back as
+  a short line with their `#id`; a procedure stays whole.
 - `pre_turn` takes `_opening` from Gray Matter's hook: no recalled fact and no deja vu on a
   session's first message.
 - Bench: `recall_mock.json`, 8 invented projects with decoys on the same component and quiet

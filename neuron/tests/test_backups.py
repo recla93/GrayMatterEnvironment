@@ -231,3 +231,23 @@ def test_a_daily_backup_restores_every_fact(tmp_path):
     got = GraphRegistry(str(tmp_path)).get("ai")
     assert {k: (f["text"], f.get("supersedes")) for k, f in got.facts.items()} == want
     assert got.facts[new].get("supersedes") == old
+
+
+def test_no_copy_no_deletion(monkeypatch):
+    """2026-12-18: when the copy taken before consolidate(drop_orphans) failed, the
+    nodes were dropped all the same, in silence."""
+    import asyncio
+    from neuron import server as S
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(S._db, "snapshot", broken)
+
+    class G:
+        def consolidate(self, **k):
+            raise AssertionError("consolidated without a copy")
+    out = asyncio.run(S._tool_consolidate({"drop_orphans": True}, "ai", G()))[0].text
+    assert "Nothing changed" in out and "disk full" in out
+    monkeypatch.setattr(S._db, "snapshot", lambda *a, **k: None)      # backups off, a remote store, no file yet
+    out = asyncio.run(S._tool_consolidate({"drop_orphans": True}, "ai", G()))[0].text
+    assert "Nothing changed" in out and "no backup" in out

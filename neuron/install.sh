@@ -95,17 +95,18 @@ fi
 # dim MUST match the model — models.py guards VECTOR_DIM on the first embed.
 # Names/dims/sizes verified against fastembed's list_supported_models().
 # Keep in sync with $EmbedModels in install.ps1.
-EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - best recall, heaviest (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)"
+EM_1="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - default, best recall; ~0.65 GB RAM"
 EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light; ~0.65 GB RAM"
-EM_3="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; ~0.65 GB RAM"
 CHOSEN_MODEL=""; CHOSEN_DIM=""; CHOSEN_SIZE=""
 # Granite is the default on every PC (2026-12-10): embedding 200 live facts in
-# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
-# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
-EM_DEF="$EM_3"
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB);
+# no RAM rule picks MiniLM any more.
+# Two choices since 2026-12-18: mpnet left the menu, no better recall for 1.0 GB and
+# vectors twice as wide. A memory built with it keeps it (saved_embed_model).
+EM_DEF="$EM_1"
 select_embed_model() {
     if [ -n "$EMBED_MODEL" ]; then
-        for e in "$EM_1" "$EM_2" "$EM_3"; do
+        for e in "$EM_1" "$EM_2"; do
             [ "${e%%|*}" = "$EMBED_MODEL" ] && { _set_chosen "$e"; return; }
         done
         # Unknown name is not an error: fastembed supports more than we list.
@@ -116,7 +117,7 @@ select_embed_model() {
     echo ""
     echo "  Embedding model (downloaded once, defines the memory's vector space):"
     i=1
-    for e in "$EM_1" "$EM_2" "$EM_3"; do
+    for e in "$EM_1" "$EM_2"; do
         _rest="${e#*|}"; _dim="${_rest%%|*}"
         _rest="${_rest#*|}"; _size="${_rest%%|*}"; _note="${_rest#*|}"
         echo "    [$i] $_note"
@@ -125,12 +126,11 @@ select_embed_model() {
     done
     echo ""
     echo "  Changing this later requires re-embedding the whole store."
-    _d=3
+    _d=1
     printf "  Choice [%s]: " "$_d"; read -r mc
     case "$mc" in
         1) _set_chosen "$EM_1" ;;
         2) _set_chosen "$EM_2" ;;
-        3) _set_chosen "$EM_3" ;;
         *) _set_chosen "$EM_DEF" ;;
     esac
 }
@@ -173,7 +173,7 @@ save_embed_model() {  # $1 = venv python
     # a variable here would be gone by the time it matters.
     _vpy="$1"
     # An existing memory keeps its model unless EMBED_MODEL says otherwise: the
-    # menu's first entry (mpnet since 2026-11-27) must not re-space a MiniLM store.
+    # menu's default must not re-space a store built with another model.
     if [ -z "$EMBED_MODEL" ]; then
         _keep=$("$_vpy" -c "from neuron.config import saved_embed_model
 m, w = saved_embed_model()

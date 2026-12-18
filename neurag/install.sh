@@ -150,7 +150,6 @@ ensure_python() {
 # var: the MCP client respawns the server from an arbitrary cwd.
 # Keep in sync with $EmbedModels in install.ps1.
 EM_1="|0|0 MB|MiniLM-L12 multilingual (paraphrase-multilingual-MiniLM-L12-v2) - default, best on documents"
-EM_2="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|mpnet multilingual - Neuron's heaviest choice, worse here on documents (2x storage)"
 CHOSEN_MODEL=""; CHOSEN_DIM=""; CHOSEN_SIZE=""
 _set_chosen() {
     CHOSEN_MODEL="${1%%|*}"; _r="${1#*|}"
@@ -158,35 +157,14 @@ _set_chosen() {
 }
 select_embed_model() {
     if [ -n "$EMBED_MODEL" ]; then
-        for e in "$EM_1" "$EM_2"; do
-            [ "${e%%|*}" = "$EMBED_MODEL" ] && { _set_chosen "$e"; return; }
-        done
         CHOSEN_MODEL="$EMBED_MODEL"; CHOSEN_DIM=0; CHOSEN_SIZE="?"; return
     fi
-    if [ ! -t 0 ] || [ "$FORCE" = "1" ] || [ "$ASSUME_YES" = "1" ]; then _set_chosen "$EM_1"; return; fi
-    echo ""
-    echo "  Embedding model for the vault (downloaded once):"
-    i=1
-    for e in "$EM_1" "$EM_2"; do
-        _rest="${e#*|}"; _dim="${_rest%%|*}"
-        _rest="${_rest#*|}"; _size="${_rest%%|*}"; _note="${_rest#*|}"
-        echo "    [$i] $_note"
-        _nm="${e%%|*}"
-        [ -n "$_nm" ] && echo "        $_nm  (${_dim}-dim, ${_size})"
-        i=$((i + 1))
-    done
-    echo ""
-    echo "  Changing this later requires re-indexing the whole vault."
-    printf "  Choice [1]: "; read -r mc
-    case "$mc" in
-        2) _set_chosen "$EM_2" ;;
-        *) _set_chosen "$EM_1" ;;
-    esac
+    _set_chosen "$EM_1"   # one model on the menu (mpnet left on 2026-12-18): nothing to ask
 }
 save_embed_model() {  # $1 = venv python
     _vpy="$1"
     if [ -z "$CHOSEN_MODEL" ]; then
-        echo "  Embedding model: the default, MiniLM-L12 multilingual."
+        echo "  Embedding model: the saved one, else the default, MiniLM-L12 multilingual."
         return 0
     fi
     _dim="$CHOSEN_DIM"

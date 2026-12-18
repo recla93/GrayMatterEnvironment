@@ -64,8 +64,8 @@ Then tell the user to restart the AI apps.
 ## Data, ingest, rollback
 
 - Knowledge base: `<data-dir>/neurag/knowledge.db` (Turso/SQLite; never touched by install).
-- Ingest: `knowledge_index <dir>` or bulk YAML import (`neurag/importer.py`);
+- Ingest: `knowledge_ingest(path)` (or `neurag ingest <path>`), or bulk YAML import (`neurag/importer.py`);
   adaptive chunking for .md/.py/.kt/.java/.pdf/.docx/.yaml.
-- Embedding: lexical by default (zero deps); FastEmbed auto-detected if installed.
+- Embedding: FastEmbed when installed, else lexical.
 - Vault health: `knowledge_health` tool (orphans, broken hierarchy, empty chunks).
 - Removal: `gray-matter uninstall` (interactive on data) or restore the `.bak` files.

@@ -496,18 +496,19 @@ echo "Installing the gateway (register + hooks + manifest)..."
 # without ever running Neuron's own installer, so these users were never given
 # the choice. Keep in sync with $EmbedModels in install.ps1 and with
 # neuron/install.sh.
-GM_EM_1="sentence-transformers/paraphrase-multilingual-mpnet-base-v2|768|1.0 GB|multilingual (EN+IT) - best recall, heaviest; suite ~2.5 GB RAM (8 GB PC minimum)"
+GM_EM_1="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - default, best recall; suite ~1.5 GB RAM"
 GM_EM_2="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2|384|220 MB|multilingual (EN+IT) - light; suite ~1.5 GB RAM"
-GM_EM_3="ibm-granite/granite-embedding-97m-multilingual-r2|384|370 MB|multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; suite ~1.5 GB RAM"
 GM_MODEL=""; GM_DIM=""; GM_SIZE=""
 # Granite is the default on every PC (2026-12-10): embedding 200 live facts in
-# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
-# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
-GM_EM_DEF="$GM_EM_3"
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB);
+# no RAM rule picks MiniLM any more.
+# Two choices since 2026-12-18: mpnet left the menu, no better recall for 1.0 GB and
+# vectors twice as wide. A memory built with it keeps it (saved_embed_model).
+GM_EM_DEF="$GM_EM_1"
 _gm_set() { GM_MODEL="${1%%|*}"; _r="${1#*|}"; GM_DIM="${_r%%|*}"; _r="${_r#*|}"; GM_SIZE="${_r%%|*}"; }
 gm_select_embed_model() {
     if [ -n "${GM_EMBED_MODEL:-}" ]; then
-        for e in "$GM_EM_1" "$GM_EM_2" "$GM_EM_3"; do
+        for e in "$GM_EM_1" "$GM_EM_2"; do
             [ "${e%%|*}" = "$GM_EMBED_MODEL" ] && { _gm_set "$e"; return; }
         done
         GM_MODEL="$GM_EMBED_MODEL"; GM_DIM=0; GM_SIZE="?"; return
@@ -516,7 +517,7 @@ gm_select_embed_model() {
     echo ""
     echo "  Embedding model (downloaded once, defines the memory's vector space):"
     i=1
-    for e in "$GM_EM_1" "$GM_EM_2" "$GM_EM_3"; do
+    for e in "$GM_EM_1" "$GM_EM_2"; do
         _rest="${e#*|}"; _d="${_rest%%|*}"; _rest="${_rest#*|}"; _sz="${_rest%%|*}"; _n="${_rest#*|}"
         echo "    [$i] $_n"
         echo "        ${e%%|*}  (${_d}-dim, ${_sz})"
@@ -524,12 +525,11 @@ gm_select_embed_model() {
     done
     echo ""
     echo "  Changing this later requires re-embedding the whole store."
-    _d=3
+    _d=1
     printf "  Choice [%s]: " "$_d"; read -r mc || mc=""
     case "$mc" in
         1) _gm_set "$GM_EM_1" ;;
         2) _gm_set "$GM_EM_2" ;;
-        3) _gm_set "$GM_EM_3" ;;
         *) _gm_set "$GM_EM_DEF" ;;
     esac
 }

@@ -251,14 +251,15 @@ function Ensure-Python {
 # dim MUST match the model — models.py guards VECTOR_DIM on the first embed.
 # Names/dims/sizes verified against fastembed's list_supported_models().
 $EmbedModels = @(
-    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - best recall, heaviest (2x storage per vector); ~1.7 GB RAM (8 GB PC minimum)" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light; ~0.65 GB RAM" },
-    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; ~0.65 GB RAM" }
+    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - default, best recall; ~0.65 GB RAM" },
+    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light; ~0.65 GB RAM" }
 )
 # Granite is the default on every PC (2026-12-10): embedding 200 live facts in
-# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
-# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
-$EmbedDefault = 2
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB);
+# no RAM rule picks MiniLM any more.
+# Two choices since 2026-12-18: mpnet left the menu, no better recall for 1.0 GB and
+# vectors twice as wide. A memory built with it keeps it (saved_embed_model).
+$EmbedDefault = 0
 function Select-EmbedModel {
     # Explicit -EmbedModel wins; otherwise prompt, defaulting to the multilingual.
     if ($EmbedModel) {
@@ -466,7 +467,7 @@ function Install-Standalone {
         if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: $TursoPin not installed - Neuron runs on the sqlite3 tier." }
     }
     # An existing memory keeps its model unless -EmbedModel says otherwise: the
-    # menu's first entry (mpnet since 2026-11-27) must not re-space a MiniLM store.
+    # menu's default must not re-space a store built with another model.
     $keep = if ($EmbedModel) { "" } else { "$(& $Vpy -c "from neuron.config import saved_embed_model as s; m, w = s(); print(w + '|' + m if m else '')")".Trim() }
     if ($keep) {
         $kWhere, $kName = $keep -split '\|', 2

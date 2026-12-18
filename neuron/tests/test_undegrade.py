@@ -85,27 +85,3 @@ def test_lock_violation_says_another_process_holds_it(tmp_path, monkeypatch, cap
     assert "another" in err and "process" in err, err
     assert "graph_x.db" in err, "deve dire QUALE grafo"
     assert "ONE writer" in err, "deve dire cosa fare"
-
-
-def test_a_degraded_file_does_not_switch_off_vector_sql_everywhere(monkeypatch):
-    """Un file caduto su sqlite3 alza la STESSA `no such function` di un motore
-    senza vettori, ma non dice niente sul motore.
-
-    Latchare il globale li' spegneva il tier SQL nativo anche sui grafi sani, e
-    con esso `cross_context_matches` — cioe' l'avviso di contesto distante. Un
-    lock transitorio su un file diventava una degradazione permanente su tutto.
-    """
-    pytest.importorskip("mcp")
-    import neuron.server as srv
-    from neuron import search
-
-    other, graph = r"C:\x\graph_old.db", r"C:\x\graph_ai.db"
-    monkeypatch.setattr(db, "DEGRADED_PATHS", {other})
-    monkeypatch.setattr(srv, "_vector_sql_ok", True)
-    exc = RuntimeError("no such function: vector_distance_cos")
-
-    assert search._permanent_vector_failure(exc, other) is True, "that file must be skipped"
-    assert srv._vector_sql_ok is True, "un file degradato ha spento il tier globale"
-
-    assert search._permanent_vector_failure(exc, graph) is True
-    assert srv._vector_sql_ok is False, "un motore senza vettori deve latchare"

@@ -41,8 +41,8 @@ def _resolve_model() -> str:
 
 
 def _resolve_dim() -> int:
-    """384 only because the DEFAULT model is 384-dim. The installer now lets the
-    user pick an mpnet (768) or e5-large (1024), and a hardcoded 384 next to an
+    """384 only because the DEFAULT model is 384-dim. The user can set
+    another model, mpnet (768) or e5-large (1024), and a hardcoded 384 next to an
     overridable model silently mis-sizes every vector NeuRAG stores — the shared
     space with Neuron is the whole point of the model alignment above."""
     raw = os.environ.get("NEURAG_EMBED_DIM") or ""

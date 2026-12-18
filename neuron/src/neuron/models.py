@@ -10,8 +10,8 @@ import json
 import logging
 import os
 import re
-import sqlite3
 import struct
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -44,7 +44,7 @@ Intent    = str
 # Tunables read from the environment with the historical value as the default,
 # so operators can adjust memory dynamics per deployment without code changes
 # (P1 #9). Malformed values silently fall back to the default.
-from neuron.config import env_int as _env_int, env_float as _env_float
+from neuron.config import env_int as _env_int
 
 TANGENTIAL_EXPIRY_TURNS  = _env_int("NEURON_TANGENTIAL_EXPIRY_TURNS", 5)
 WEIGHT_ORDER             = {"strong": 3, "medium": 2, "tangential": 1}
@@ -232,7 +232,11 @@ _SIM_KNOTS = {
 # Deja vu for granite: 0.865 against 0.858 carried; 22 messages of 189, precision
 # 0.68, 15 useful (mpnet at 0.60: 31, 0.63, 19), work/worker/dejavu.py.
 _SIM_PROFILE = {
-    "granite-embedding-97m-multilingual-r2": {"slope": 0.25, "fact_floor": 0.82, "dejavu": 0.865},
+    # The fact recall's own weights, not mpnet's carried (2026-12-18). A higher
+    # floor shows fewer facts but leaves too many messages with none.
+    "granite-embedding-97m-multilingual-r2": {
+        "slope": 0.25, "fact_floor": 0.825, "dejavu": 0.865,
+        "named": 0.025, "wording": 0.075, "procedure": 0.0625, "unnamed": 0.025, "window": 0.075},
 }
 
 
@@ -240,9 +244,10 @@ def _profile() -> dict:
     return _SIM_PROFILE.get(EMBED_MODEL.rsplit("/", 1)[-1], {})
 
 
-def gap(d: float) -> float:
-    """An mpnet-scale margin, bonus or penalty, carried to the active model's scale."""
-    return round(d * _profile().get("slope", 1.0), 4)
+def gap(d: float, key: str = "") -> float:
+    """An mpnet-scale margin, bonus or penalty, carried to the active model's scale;
+    with `key`, the active model's own value when it was tuned."""
+    return _profile().get(key, round(d * _profile().get("slope", 1.0), 4))
 
 
 def tuned(key: str, mpnet: float) -> float:
@@ -362,6 +367,17 @@ def _cos(a: list[float], b: list[float]) -> float:
     na = (sum(x * x for x in a) ** 0.5) or 1.0
     nb = (sum(y * y for y in b) ** 0.5) or 1.0
     return dot / (na * nb)
+
+
+def _rows(conn, sql: str, args: tuple = (), missing=()):
+    """Rows of a table that an older store may not have: `missing` then. Any other
+    error (a lock, a damaged file) is the caller's: read as "empty" it hid a loss."""
+    try:
+        return conn.execute(sql, args).fetchall()
+    except Exception as e:  # noqa: BLE001 — every engine has its own class for it
+        if "no such table" not in str(e).lower():
+            raise
+        return missing
 
 
 def pack_vector(vec: list[float]) -> bytes:
@@ -1307,58 +1323,6 @@ class Graph:
         return [lk for lk in self.links
                 if lk.weight in ("strong", "medium") and lk.link_type != "drift"]
 
-    def top_links(self, n: int = 5) -> list[Link]:
-        active = self.get_active_links()
-        return sorted(
-            active,
-            key=lambda lk: (WEIGHT_ORDER[lk.weight], -lk.inactive_turns),
-            reverse=True,
-        )[:n]
-
-    def spreading_activation(self, seeds, k: int = 2, decay: float = 0.5,
-                             min_activation: float = 0.01) -> list[tuple[str, float]]:
-        """Spread activation from ``seeds`` along links, k hops out (E2.3).
-
-        Each hop's contribution is ``activation × link_strength × salience_factor ×
-        decay``: link_strength comes from the (Hebbian-promoted, E2.1) weight, the
-        salience_factor makes salient nodes act as activation hubs, and ``decay``
-        (<1) plus small ``k`` keep it from flooding. Returns the reached NON-seed
-        nodes ranked by accumulated activation — the top one is the associative
-        stimulus, surfacing even without a direct vector match. Pure graph walk."""
-        seed_set = {self._norm(s) for s in seeds}
-        seed_set = {s for s in seed_set if self.get_node(s) is not None}
-        if not seed_set:
-            return []
-        max_sal = max((nd.salience for nd in self.nodes), default=0) or 1
-        adj: dict[str, list[tuple[str, str]]] = {}
-        for lk in self.links:
-            if lk.link_type == "drift":
-                continue   # drift targets live in another context — not this graph's walk
-            adj.setdefault(lk.source, []).append((lk.target, lk.weight))
-            adj.setdefault(lk.target, []).append((lk.source, lk.weight))
-
-        activation = {s: 1.0 for s in seed_set}
-        frontier = dict(activation)
-        for _hop in range(k):
-            nxt: dict[str, float] = {}
-            for src, act in frontier.items():
-                for other, weight in adj.get(src, ()):
-                    strength = WEIGHT_ORDER.get(weight, 0) / 3.0
-                    nd = self.get_node(other)
-                    if nd is None or strength == 0:
-                        continue
-                    contrib = act * strength * (1.0 + nd.salience / max_sal) * decay
-                    if contrib < min_activation:
-                        continue
-                    activation[other] = activation.get(other, 0.0) + contrib
-                    nxt[other] = nxt.get(other, 0.0) + contrib
-            frontier = nxt
-            if not frontier:
-                break
-        out = [(kw, round(a, 4)) for kw, a in activation.items() if kw not in seed_set]
-        out.sort(key=lambda x: -x[1])
-        return out
-
     # ------------------------------------------------------------------
     # Decay / pruning
     # ------------------------------------------------------------------
@@ -1568,7 +1532,9 @@ class Graph:
         """Create a UNIQUE index, deduping pre-existing conflicting rows first."""
         try:
             conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {table}({cols})")
-        except Exception:
+        except Exception as e:  # noqa: BLE001 — every engine has its own class for it
+            if "unique" not in str(e).lower():
+                raise            # a lock or a full disk is no reason to delete rows
             conn.execute(f"DELETE FROM {table} WHERE id NOT IN "
                          f"(SELECT MIN(id) FROM {table} GROUP BY {dedupe_group})")
             conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {table}({cols})")
@@ -1777,12 +1743,8 @@ class Graph:
         """Load graveyard entries from DB for this context."""
         conn = _db.connect(path)
         try:
-            rows = conn.execute(
-                "SELECT keyword, salience, domain, reason, turn "
-                "FROM _graveyard WHERE context=? ORDER BY salience DESC",
-                (context,)).fetchall()
-        except Exception:
-            return []
+            rows = _rows(conn, "SELECT keyword, salience, domain, reason, turn "
+                         "FROM _graveyard WHERE context=? ORDER BY salience DESC", (context,))
         finally:
             conn.close()
         return [{"keyword": r[0], "salience": r[1], "domain": r[2],
@@ -1948,15 +1910,11 @@ class Graph:
             CREATE INDEX IF NOT EXISTS idx_links_turn   ON links(created_turn);
         """)
         # Migration: add legacy JSON columns if missing
-        for col in ("entities", "tags", "refs"):
-            try:
-                conn.execute(f"ALTER TABLE nodes ADD COLUMN {col} TEXT DEFAULT '[]'")
-            except Exception:
-                pass
-        try:   # B2 migration
-            conn.execute("ALTER TABLE nodes ADD COLUMN trust REAL DEFAULT 0")
-        except Exception:
-            pass
+        have = self._table_cols(conn, "nodes")
+        for col, kind in (("entities", "TEXT DEFAULT '[]'"), ("tags", "TEXT DEFAULT '[]'"),
+                          ("refs", "TEXT DEFAULT '[]'"), ("trust", "REAL DEFAULT 0")):
+            if col not in have:
+                conn.execute(f"ALTER TABLE nodes ADD COLUMN {col} {kind}")
         # Migration: context column + composite unique indexes + node_vectors PK
         self._ensure_schema(conn, context)
 
@@ -2010,41 +1968,7 @@ class Graph:
                 self._create_store_schema(conn, context)
                 self._schema_ready = path
 
-            # P5 — embed-model write guard. Vectors from different embedding models
-            # live in different spaces, so on a SHARED store they must never mix. If
-            # the store already declares a different model, keep writing the
-            # model-agnostic nodes/links but SKIP vectors, and don't overwrite the
-            # store's model declaration.
-            try:
-                _stored_model_row = conn.execute(
-                    "SELECT value FROM meta WHERE key='embed_model'").fetchone()
-            except Exception as e:  # noqa: BLE001 — narrowed below
-                # Self-heal: `_schema_ready` says this path already has the
-                # schema, but the file disagrees (observed live: a 0-byte
-                # graph_<ctx>.db with an equally-empty -wal, `_schema_ready`
-                # still pointing at this exact path from an earlier save that
-                # never actually landed on disk — a worker crash/restart or a
-                # concurrent writer on the same file mid-creation, same bug
-                # class as test_schema_ready_per_path.py, different trigger).
-                # Recreating is safe (CREATE ... IF NOT EXISTS throughout);
-                # anything else re-raises rather than masking a real failure.
-                if "no such table" not in str(e).lower():
-                    raise
-                self._create_store_schema(conn, context)
-                self._schema_ready = path
-                _stored_model_row = conn.execute(
-                    "SELECT value FROM meta WHERE key='embed_model'").fetchone()
-            _stored_model = _stored_model_row[0] if _stored_model_row else None
-            write_vectors = (not _stored_model) or (_stored_model == EMBED_MODEL)
-            if not write_vectors:
-                import sys as _sys
-                print(
-                    f"neuron: store '{path}' uses embedding model "
-                    f"'{_stored_model}', the active one is '{EMBED_MODEL}'. Vectors NOT "
-                    f"written (spaces not comparable). Align NS_EMBED_MODEL across "
-                    f"all writers, or rebuild the store (scripts/reembed.py).",
-                    file=_sys.stderr,
-                )
+            write_vectors = self._may_write_vectors(conn, path, context)
 
             # P2 — wrap the DATA writes below in a single atomic transaction on the
             # remote tier: commit() flushes them as one all-or-nothing batch, so a
@@ -2055,32 +1979,7 @@ class Graph:
             if _db.REMOTE_TURSO:
                 conn.begin()
 
-            # Meta split (T11 P1): SHARED graph-level settings vs PER-USER session
-            # state. embed_dim (and embed_model, only when compatible) describe the
-            # shared vector space and live in the store meta. The turn counter,
-            # last-topic/keywords and session id are one user's
-            # working state; on a shared remote store the global meta has no
-            # per-user key, so they go to a LOCAL per-user sidecar instead of
-            # bleeding across colleagues. On a local single-writer store they stay
-            # in meta (unchanged behaviour, keeps legacy files working).
-            _shared_meta = [("embed_dim", str(VECTOR_DIM))]
-            if write_vectors:
-                _shared_meta.append(("embed_model", EMBED_MODEL))
-            conn.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", _shared_meta)
-
-            session_meta = [
-                ("session_id",            self.session_id),
-                ("turn_count",            str(self.turn_count)),
-                ("last_sentiment",        self.last_sentiment),
-                ("last_topic",            self.last_topic),
-                ("last_keywords",         json.dumps(self.last_keywords)),
-                ("last_active_timestamp", str(time.time())),           # E3.3
-                ("session_cache",         json.dumps(self._session_cache)),  # L1
-            ]
-            if _db.REMOTE_TURSO:
-                self._save_session_sidecar(path, context, dict(session_meta))
-            else:
-                conn.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", session_meta)
+            self._save_meta(conn, path, context, write_vectors)
 
             # Flush archived nodes (E1.2/E1.3) — recoverable. The buffer is cleared
             # only after the commit: cleared here, a save failing below lost them.
@@ -2105,13 +2004,12 @@ class Graph:
                 _allow_shared = os.environ.get(
                     "NS_ALLOW_SHARED_RECONCILE", "").strip().lower() in ("1", "true", "yes", "on")
                 if _db.REMOTE_TURSO and not _allow_shared:
-                    import sys as _sys
                     print(
                         "neuron: reconcile/consolidation on a shared cloud store "
                         "downgraded to additive writes (no deletion of other "
                         "writers' rows). For coordinated maintenance start with "
                         "NS_ALLOW_SHARED_RECONCILE=1.",
-                        file=_sys.stderr,
+                        file=sys.stderr,
                     )
                     self._save_delta(conn, context, all_rows=True, write_vectors=write_vectors)
                 else:
@@ -2134,11 +2032,76 @@ class Graph:
             # transaction left open was committed by the next save.
             try:
                 conn.rollback()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 — the first error is the one to raise
+                log.warning("rollback failed after a failed save: %s", e)
             raise
         finally:
             conn.close()
+
+    def _may_write_vectors(self, conn, path: str, context: str) -> bool:
+        # P5 — embed-model write guard. Vectors from different embedding models
+        # live in different spaces, so on a SHARED store they must never mix. If
+        # the store already declares a different model, keep writing the
+        # model-agnostic nodes/links but SKIP vectors, and don't overwrite the
+        # store's model declaration.
+        try:
+            _stored_model_row = conn.execute(
+                "SELECT value FROM meta WHERE key='embed_model'").fetchone()
+        except Exception as e:  # noqa: BLE001 — narrowed below
+            # Self-heal: `_schema_ready` says this path already has the
+            # schema, but the file disagrees (observed live: a 0-byte
+            # graph_<ctx>.db with an equally-empty -wal, `_schema_ready`
+            # still pointing at this exact path from an earlier save that
+            # never actually landed on disk — a worker crash/restart or a
+            # concurrent writer on the same file mid-creation, same bug
+            # class as test_schema_ready_per_path.py, different trigger).
+            # Recreating is safe (CREATE ... IF NOT EXISTS throughout);
+            # anything else re-raises rather than masking a real failure.
+            if "no such table" not in str(e).lower():
+                raise
+            self._create_store_schema(conn, context)
+            self._schema_ready = path
+            _stored_model_row = conn.execute(
+                "SELECT value FROM meta WHERE key='embed_model'").fetchone()
+        _stored_model = _stored_model_row[0] if _stored_model_row else None
+        write_vectors = (not _stored_model) or (_stored_model == EMBED_MODEL)
+        if not write_vectors:
+            print(
+                f"neuron: store '{path}' uses embedding model "
+                f"'{_stored_model}', the active one is '{EMBED_MODEL}'. Vectors NOT "
+                f"written (spaces not comparable). Align NS_EMBED_MODEL across "
+                f"all writers, or rebuild the store (scripts/reembed.py).",
+                file=sys.stderr,
+            )
+        return write_vectors
+
+    def _save_meta(self, conn, path: str, context: str, write_vectors: bool) -> None:
+        # Meta split (T11 P1): SHARED graph-level settings vs PER-USER session
+        # state. embed_dim (and embed_model, only when compatible) describe the
+        # shared vector space and live in the store meta. The turn counter,
+        # last-topic/keywords and session id are one user's
+        # working state; on a shared remote store the global meta has no
+        # per-user key, so they go to a LOCAL per-user sidecar instead of
+        # bleeding across colleagues. On a local single-writer store they stay
+        # in meta (unchanged behaviour, keeps legacy files working).
+        _shared_meta = [("embed_dim", str(VECTOR_DIM))]
+        if write_vectors:
+            _shared_meta.append(("embed_model", EMBED_MODEL))
+        conn.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", _shared_meta)
+
+        session_meta = [
+            ("session_id",            self.session_id),
+            ("turn_count",            str(self.turn_count)),
+            ("last_sentiment",        self.last_sentiment),
+            ("last_topic",            self.last_topic),
+            ("last_keywords",         json.dumps(self.last_keywords)),
+            ("last_active_timestamp", str(time.time())),           # E3.3
+            ("session_cache",         json.dumps(self._session_cache)),  # L1
+        ]
+        if _db.REMOTE_TURSO:
+            self._save_session_sidecar(path, context, dict(session_meta))
+        else:
+            conn.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", session_meta)
 
     def _save_delta(self, conn, context: str, *, all_rows: bool,
                     write_vectors: bool = True) -> None:
@@ -2265,6 +2228,10 @@ class Graph:
                 [(context, s, t, lt) for (s, t, lt) in stale_links])
 
     def load_sqlite(self, path: str, *, context: str = "default") -> None:
+        """Read one context from its store, one table after the other. A table an
+        older store lacks reads as empty (_rows); any other error is raised, with
+        the graph left unread: until 2026-12-18 a failed read of the facts was a
+        debug line, and the session went on with an empty memory."""
         if not _db.REMOTE_TURSO and not os.path.exists(path):
             return
         conn = _db.connect(path)
@@ -2273,219 +2240,30 @@ class Graph:
             # T64: a PRISTINE store can exist without a schema — pyturso creates
             # an empty 0-byte file on connect (see db._ensure_parent_dir notes),
             # and a fresh shared cloud DB has no tables until the first save.
-            # Reading meta then raises "no such table: meta" and crashed the
-            # whole load (hence store_turn). Treat it as "empty store": load
-            # nothing; the first save creates the schema, exactly like the
+            # Load nothing; the first save creates the schema, exactly like the
             # missing-file path above.
-            try:
-                meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
-            except Exception as e:
-                log.debug("no meta table; treating store as empty: %s", e)
+            meta = _rows(conn, "SELECT key, value FROM meta", missing=None)
+            if meta is None:
                 return
-
-            def _as_float(v):
-                try:
-                    return float(v)
-                except (TypeError, ValueError):
-                    return None
-
+            meta = dict(meta)
             # Session/working state (T11 P1): on a shared remote store read it
             # from THIS user's local sidecar, not the shared global meta; on a
             # local store it's just the store's meta (single writer). embed_model /
-            # embed_dim below always come from the store (shared, must be consistent).
-            smeta = self._load_session_sidecar(path, context) if _db.REMOTE_TURSO else meta
-            self.session_id    = smeta.get("session_id", "")
-            try:
-                self.turn_count = int(smeta.get("turn_count", "0") or 0)
-            except (TypeError, ValueError):
-                self.turn_count = 0
-            self.last_sentiment = smeta.get("last_sentiment", "neutral")
-            self.last_topic    = smeta.get("last_topic", "")
-            try:
-                self.last_keywords = json.loads(smeta.get("last_keywords", "[]"))
-            except (json.JSONDecodeError, TypeError):
-                self.last_keywords = []
-            # Sleep-mode / pre-staging state (E3.3/E3.4)
-            self._loaded_ts      = _as_float(smeta.get("last_active_timestamp"))
-            # L1: Session cache (working memory)
-            try:
-                self._session_cache = json.loads(smeta.get("session_cache", "{}"))
-            except (json.JSONDecodeError, TypeError):
-                self._session_cache = {}
-
-            # Guard modello<->store: i vettori salvati con un modello diverso vivono
-            # in uno spazio diverso e NON sono confrontabili col modello attivo. Se
-            # non combaciano, ignora i vettori salvati (verranno ricalcolati col
-            # modello attivo) e avvisa di rigenerare lo store con scripts/reembed.py.
-            _stored_model = meta.get("embed_model")
-            _stored_dim   = meta.get("embed_dim")
-            _vec_incompatible = bool(
-                (_stored_model and _stored_model != EMBED_MODEL)
-                or (_stored_dim and _stored_dim != str(VECTOR_DIM))
-            )
-            if _vec_incompatible:
-                import sys as _sys
-                print(
-                    f"neuron: store '{path}' holds vectors from model "
-                    f"'{_stored_model}' (dim {_stored_dim}) but the active model is "
-                    f"'{EMBED_MODEL}' (dim {VECTOR_DIM}). Stored vectors are IGNORED "
-                    f"and recomputed with the active model. Regenerate them with: "
-                    f"python scripts/reembed.py",
-                    file=_sys.stderr,
-                )
-
-            cols     = [c[1] for c in conn.execute("PRAGMA table_info(nodes)").fetchall()]
-            has_extra   = "entities" in cols
-            # Scope by context only when the store has the column — the seed DB
-            # and legacy pre-context files don't, and must load unfiltered.
-            has_context = "context" in cols
-            has_trust   = "trust" in cols
-            base_sql  = ("SELECT keyword, turn, topic, domain, sentiment, salience, "
-                         "entities, tags, refs" + (", trust" if has_trust else "")
-                         + " FROM nodes")
-            conds: list[str] = []
-            params: list = []
-            if has_context:
-                conds.append("context=?"); params.append(context)
-            where = (" WHERE " + " AND ".join(conds)) if conds else ""
-            rows = conn.execute(f"{base_sql}{where} ORDER BY id", params).fetchall()
-
-            self.nodes.clear()
-            for row in rows:
-                nd = Node(keyword=row[0], turn=row[1], topic=row[2],
-                          domain=row[3], sentiment=row[4], salience=row[5])
-                if has_extra and row[6]:
-                    nd.entities   = json.loads(row[6]) if isinstance(row[6], str) else row[6]
-                    nd.tags       = json.loads(row[7]) if isinstance(row[7], str) else row[7]
-                    nd.references = json.loads(row[8]) if isinstance(row[8], str) else row[8]
-                if has_trust:
-                    nd.trust = float(row[9] or 0.0)
-                self.nodes.append(nd)
-
-            # G2 — union del blob legacy con la tabella refs (dedup su chiave
-            # naturale, cap 20 come merge_refs). Tabella assente = store legacy.
-            try:
-                rq = "SELECT keyword, path, project_id, by FROM refs"
-                rrows = (conn.execute(rq + " WHERE context=?", (context,))
-                         if has_context else conn.execute(rq)).fetchall()
-            except Exception:
-                rrows = []
-            if rrows:
-                by_kw: dict = {}
-                for kw, rpath, pid, by in rrows:
-                    by_kw.setdefault(kw, []).append(
-                        {"path": rpath, "project_id": pid, "by": by})
-                for nd in self.nodes:
-                    extra = by_kw.get(nd.keyword)
-                    if not extra:
-                        continue
-                    seen = {(r.get("path"), r.get("project_id"), r.get("by"))
-                            for r in (nd.references or [])}
-                    merged = list(nd.references or [])
-                    merged += [r for r in extra
-                               if (r["path"], r["project_id"], r["by"]) not in seen]
-                    nd.references = merged[:MAX_REFERENCES]
-
-            # Load vectors (scoped by context when available)
-            vec_map: dict[str, list[float]] = {}
-            try:
-                if _vec_incompatible:
-                    vrows = []
-                elif has_context:
-                    vrows = conn.execute("SELECT keyword, embedding FROM node_vectors "
-                                         "WHERE context=?", (context,))
-                else:
-                    vrows = conn.execute("SELECT keyword, embedding FROM node_vectors")
-                for row in vrows:
-                    vec_map[row[0]] = unpack_vector(row[1])
-            except Exception as e:
-                log.warning("vector load failed (falling back to per-keyword embed): %s", e)
-            for nd in self.nodes:
-                nd.vector = vec_map.get(nd.keyword) or _get_vector(nd.keyword)
-            self._rebuild_node_map()
-
-            # Load links (scoped by context when available)
-            self.links.clear()
-            # co_activation_count is absent in legacy/seed stores → select it only
-            # when present, else default to 0 (E2.1).
-            link_cols = [c[1] for c in conn.execute("PRAGMA table_info(links)").fetchall()]
-            coact_sql = "co_activation_count" if "co_activation_count" in link_cols else "0"
-            tctx_sql  = "target_context" if "target_context" in link_cols else "NULL"
-            select = ("SELECT source, target, link_type, weight, rationale, "
-                      f"created_turn, last_active_turn, inactive_turns, {coact_sql}, "
-                      f"{tctx_sql} FROM links")
-            if has_context:
-                link_rows = conn.execute(select + " WHERE context=? ORDER BY id", (context,))
-            else:
-                link_rows = conn.execute(select + " ORDER BY id")
-            for row in link_rows:
-                _last_active = row[6] or 0
-                # A1 (Piano 05): the persisted inactive_turns can be stale by
-                # design (inactive links are no longer re-upserted every turn).
-                # Derive it from the invariant turn_count - last_active_turn,
-                # clamped >= stored value for safety (shared stores mix writers
-                # with different per-user turn_counts; legacy rows may have
-                # last_active_turn=0).
-                _derived = max(0, self.turn_count - _last_active) if _last_active > 0 \
-                    else (row[7] or 0)
-                link = Link(
-                    source=row[0], target=row[1], link_type=row[2], weight=row[3],
-                    rationale=row[4] or "",
-                    created_turn=row[5] or 0,
-                    last_active_turn=_last_active,
-                    inactive_turns=max(_derived, row[7] or 0) if _last_active > 0 else _derived,
-                    co_activation_count=row[8] or 0,
-                    target_context=row[9],
-                )
-                self.links.append(link)
-
-            # Facts (ADR-015), then the legacy `episodes` rows that are not facts
-            # yet: a store written before 6.10 — or still written by an older
-            # client on a shared store — is migrated on load, saved at the next
-            # save. The `episodes` table itself is never written again.
-            self.facts.clear()
-            try:
-                # `confirmed` (ADR-015 D8) is absent from a store not yet saved
-                # by this version: read it as 0 there, the next save adds it.
-                cols = "id, kind, text, turn, created_at, source, supersedes, status"
-                have = self._table_cols(conn, "facts")
-                # The same for `gist`: absent from a store not yet saved by 6.11.
-                extra = [c for c in ("confirmed", "gist", "shown", "situation", "used_reply") if c in have]
-                for row in conn.execute(
-                        f"SELECT {', '.join([cols, *extra])} FROM facts WHERE context=?", (context,)):
-                    fid, kind, text, turn, created, source, sup, status = row[:8]
-                    more = dict(zip(extra, row[8:]))
-                    self.facts[fid] = {"id": fid, "kind": kind, "text": text, "turn": turn or 0,
-                                       "created_at": created, "source": source,
-                                       "supersedes": sup, "status": status, "concepts": [],
-                                       "confirmed": more.get("confirmed") or 0,
-                                       "gist": more.get("gist") or "",
-                                       "shown": more.get("shown") or 0,
-                                       "situation": more.get("situation") or "",
-                                       "used_reply": more.get("used_reply") or 0}
-                for fid, kw in conn.execute(
-                        "SELECT fact_id, keyword FROM fact_concepts WHERE context=?", (context,)):
-                    if fid in self.facts:
-                        self.facts[fid]["concepts"].append(kw)
-            except Exception as e:
-                log.debug("fact load skipped (table may be absent): %s", e)
-            try:   # absent from a store not yet saved by this version
-                self.fact_links = {(s, d, k) for s, d, k in conn.execute(
-                    "SELECT src, dst, type FROM fact_links WHERE context=?", (context,))}
-            except Exception as e:
-                log.debug("fact link load skipped (table may be absent): %s", e)
-            legacy: list = []
-            try:
-                if has_context:
-                    erows = conn.execute(
-                        "SELECT keyword, turn, text FROM episodes WHERE context=? "
-                        "ORDER BY turn, keyword", (context,))
-                else:
-                    erows = conn.execute(
-                        "SELECT keyword, turn, text FROM episodes ORDER BY turn, keyword")
-                legacy = list(erows)
-            except Exception as e:
-                log.debug("episode load skipped (table may be absent): %s", e)
+            # embed_dim always come from the store (shared, must be consistent).
+            self._load_session(self._load_session_sidecar(path, context) if _db.REMOTE_TURSO else meta)
+            # Scope by context only when the store has the column: legacy
+            # pre-context files don't, and must load unfiltered.
+            scope, args = ((" WHERE context=?", (context,))
+                           if "context" in self._table_cols(conn, "nodes") else ("", ()))
+            self._load_nodes(conn, scope, args)
+            self._load_refs(conn, scope, args)
+            self._load_vectors(conn, scope, args, usable=self._vectors_comparable(meta, path))
+            self._load_links(conn, scope, args)
+            self._load_facts(conn, context)
+            # The legacy `episodes` rows that are not facts yet: a store written
+            # before 6.10 — or still written by an older client on a shared store —
+            # is migrated on load, saved at the next save. Never written again.
+            legacy = _rows(conn, f"SELECT keyword, turn, text FROM episodes{scope} ORDER BY turn, keyword", args)
         finally:
             conn.close()
         self._rebuild_node_map()
@@ -2496,3 +2274,154 @@ class Graph:
         # the dirty delta (incremental, atomic — safe under concurrent writers).
         self._needs_full_write = False
         self._snapshot_salience()   # baseline for atomic relative-salience saves
+
+    def _load_session(self, smeta: dict) -> None:
+        """Turn counter, last topic and working memory."""
+        self.session_id    = smeta.get("session_id", "")
+        try:
+            self.turn_count = int(smeta.get("turn_count", "0") or 0)
+        except (TypeError, ValueError):
+            self.turn_count = 0
+        self.last_sentiment = smeta.get("last_sentiment", "neutral")
+        self.last_topic    = smeta.get("last_topic", "")
+        try:
+            self.last_keywords = json.loads(smeta.get("last_keywords", "[]"))
+        except (json.JSONDecodeError, TypeError):
+            self.last_keywords = []
+        # Sleep-mode / pre-staging state (E3.3/E3.4)
+        try:
+            self._loaded_ts = float(smeta.get("last_active_timestamp"))
+        except (TypeError, ValueError):
+            self._loaded_ts = None
+        # L1: Session cache (working memory)
+        try:
+            self._session_cache = json.loads(smeta.get("session_cache", "{}"))
+        except (json.JSONDecodeError, TypeError):
+            self._session_cache = {}
+
+    @staticmethod
+    def _vectors_comparable(meta: dict, path: str) -> bool:
+        """False, with a message, when the store's vectors are another model's."""
+        # Guard modello<->store: i vettori salvati con un modello diverso vivono
+        # in uno spazio diverso e NON sono confrontabili col modello attivo. Se
+        # non combaciano, ignora i vettori salvati (verranno ricalcolati col
+        # modello attivo) e avvisa di rigenerare lo store con scripts/reembed.py.
+        _stored_model = meta.get("embed_model")
+        _stored_dim   = meta.get("embed_dim")
+        incompatible = bool(
+            (_stored_model and _stored_model != EMBED_MODEL)
+            or (_stored_dim and _stored_dim != str(VECTOR_DIM))
+        )
+        if incompatible:
+            print(
+                f"neuron: store '{path}' holds vectors from model "
+                f"'{_stored_model}' (dim {_stored_dim}) but the active model is "
+                f"'{EMBED_MODEL}' (dim {VECTOR_DIM}). Stored vectors are IGNORED "
+                f"and recomputed with the active model. Regenerate them with: "
+                f"python scripts/reembed.py",
+                file=sys.stderr,
+            )
+        return not incompatible
+
+    def _load_nodes(self, conn, scope: str, args: tuple) -> None:
+        cols = self._table_cols(conn, "nodes")
+        has_extra   = "entities" in cols
+        has_trust   = "trust" in cols
+        base_sql  = ("SELECT keyword, turn, topic, domain, sentiment, salience, "
+                     "entities, tags, refs" + (", trust" if has_trust else "")
+                     + " FROM nodes")
+        rows = conn.execute(f"{base_sql}{scope} ORDER BY id", args).fetchall()
+
+        self.nodes.clear()
+        for row in rows:
+            nd = Node(keyword=row[0], turn=row[1], topic=row[2],
+                      domain=row[3], sentiment=row[4], salience=row[5])
+            if has_extra and row[6]:
+                nd.entities   = json.loads(row[6]) if isinstance(row[6], str) else row[6]
+                nd.tags       = json.loads(row[7]) if isinstance(row[7], str) else row[7]
+                nd.references = json.loads(row[8]) if isinstance(row[8], str) else row[8]
+            if has_trust:
+                nd.trust = float(row[9] or 0.0)
+            self.nodes.append(nd)
+
+    def _load_refs(self, conn, scope: str, args: tuple) -> None:
+        # G2 — union del blob legacy con la tabella refs (dedup su chiave
+        # naturale, cap 20 come merge_refs). Tabella assente = store legacy.
+        by_kw: dict = {}
+        for kw, rpath, pid, by in _rows(conn, "SELECT keyword, path, project_id, by FROM refs" + scope, args):
+            by_kw.setdefault(kw, []).append({"path": rpath, "project_id": pid, "by": by})
+        for nd in self.nodes:
+            extra = by_kw.get(nd.keyword)
+            if not extra:
+                continue
+            seen = {(r.get("path"), r.get("project_id"), r.get("by"))
+                    for r in (nd.references or [])}
+            merged = list(nd.references or [])
+            merged += [r for r in extra
+                       if (r["path"], r["project_id"], r["by"]) not in seen]
+            nd.references = merged[:MAX_REFERENCES]
+
+    def _load_vectors(self, conn, scope: str, args: tuple, *, usable: bool) -> None:
+        vec_map: dict[str, list[float]] = {}
+        try:
+            if usable:
+                vec_map = {kw: unpack_vector(raw) for kw, raw in
+                           conn.execute("SELECT keyword, embedding FROM node_vectors" + scope, args)}
+        except Exception as e:  # noqa: BLE001 — a vector can be computed again, a fact cannot
+            log.warning("vector load failed (falling back to per-keyword embed): %s", e)
+        for nd in self.nodes:
+            nd.vector = vec_map.get(nd.keyword) or _get_vector(nd.keyword)
+        self._rebuild_node_map()
+
+    def _load_links(self, conn, scope: str, args: tuple) -> None:
+        self.links.clear()
+        # co_activation_count is absent in legacy/seed stores → select it only
+        # when present, else default to 0 (E2.1).
+        link_cols = self._table_cols(conn, "links")
+        coact_sql = "co_activation_count" if "co_activation_count" in link_cols else "0"
+        tctx_sql  = "target_context" if "target_context" in link_cols else "NULL"
+        select = ("SELECT source, target, link_type, weight, rationale, "
+                  f"created_turn, last_active_turn, inactive_turns, {coact_sql}, "
+                  f"{tctx_sql} FROM links")
+        for row in conn.execute(f"{select}{scope} ORDER BY id", args):
+            _last_active = row[6] or 0
+            # A1 (Piano 05): the persisted inactive_turns can be stale by
+            # design (inactive links are no longer re-upserted every turn).
+            # Derive it from the invariant turn_count - last_active_turn,
+            # clamped >= stored value for safety (shared stores mix writers
+            # with different per-user turn_counts; legacy rows may have
+            # last_active_turn=0).
+            _derived = max(0, self.turn_count - _last_active) if _last_active > 0 \
+                else (row[7] or 0)
+            link = Link(
+                source=row[0], target=row[1], link_type=row[2], weight=row[3],
+                rationale=row[4] or "",
+                created_turn=row[5] or 0,
+                last_active_turn=_last_active,
+                inactive_turns=max(_derived, row[7] or 0) if _last_active > 0 else _derived,
+                co_activation_count=row[8] or 0,
+                target_context=row[9],
+            )
+            self.links.append(link)
+
+    def _load_facts(self, conn, context: str) -> None:
+        """Facts (ADR-015), their concepts and their typed links."""
+        self.facts.clear()
+        cols = "id, kind, text, turn, created_at, source, supersedes, status"
+        # Columns a store not yet saved by this version lacks: read as 0 or ''
+        # there, the next save adds them.
+        empty = {"confirmed": 0, "gist": "", "shown": 0, "situation": "", "used_reply": 0}
+        have = self._table_cols(conn, "facts")
+        extra = [c for c in empty if c in have]
+        for row in _rows(conn, f"SELECT {', '.join([cols, *extra])} FROM facts WHERE context=?", (context,)):
+            fid, kind, text, turn, created, source, sup, status = row[:8]
+            more = dict(zip(extra, row[8:]))
+            self.facts[fid] = {"id": fid, "kind": kind, "text": text, "turn": turn or 0,
+                               "created_at": created, "source": source,
+                               "supersedes": sup, "status": status, "concepts": [],
+                               **{c: more.get(c) or none for c, none in empty.items()}}
+        for fid, kw in _rows(conn, "SELECT fact_id, keyword FROM fact_concepts WHERE context=?", (context,)):
+            if fid in self.facts:
+                self.facts[fid]["concepts"].append(kw)
+        self.fact_links = {tuple(r) for r in _rows(
+            conn, "SELECT src, dst, type FROM fact_links WHERE context=?", (context,))}

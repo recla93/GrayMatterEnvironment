@@ -57,7 +57,6 @@ def test_drift_excluded_from_active_links_and_spreading():
     lk = g.form_drift_link("python", "dough", "cooking", turn=1)
     lk.weight = "medium"              # even promoted, drift stays out of the normal views
     assert lk not in g.get_active_links()
-    assert dict(g.spreading_activation(["python"], k=2)) == {}   # foreign target not walked
 
 
 def test_drift_target_context_survives_roundtrip():

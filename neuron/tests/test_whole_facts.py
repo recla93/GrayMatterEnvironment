@@ -57,6 +57,15 @@ def test_no_record_arrives_without_its_id(recall, max_tokens):
     assert len(" | ".join(recs)) <= max_tokens * 4
 
 
+@pytest.mark.parametrize("kind, short", [("decision", True), ("procedure", False)])
+def test_a_fact_seen_long_ago_comes_back_short(recall, kind, short):
+    """2026-12-16: far back in the context, a short line with its id refreshes it. A procedure stays whole."""
+    (fid,), text, _ = recall([(kind, "When the worker dies, restart it. " + LONG, "")], 600)
+    assert LONG.strip() in text
+    out = asyncio.run(S.call_tool("pre_turn", {"topic": "worker", "max_tokens": 600, "_brief": [fid]}))[0].text
+    assert "When the worker dies" in out and f"#{fid}" in out and (LONG.strip() not in out) is short, out
+
+
 def test_the_best_fact_is_whole_and_the_others_say_there_is_more(recall):
     _ids, text, _ = recall([("decision", "Keep the worker. " + LONG, ""), ("fix", "Lock on purge. " + LONG, ""),
                             ("fact", "Pipe per server. " + LONG, "")], 200)

@@ -25,7 +25,6 @@ import os
 import re
 import threading
 import weakref
-from array import array
 
 from neuron.extraction import DOMAIN_ALIASES, STOP_WORDS, _fold_accents
 
@@ -59,14 +58,20 @@ def register_custom(text_embedding, name: str) -> None:
                                     dim=_KNOWN_DIMS.get(name.rsplit("/", 1)[-1], VECTOR_DIM))
 
 
+_EMBEDDER_LOCK = threading.Lock()
+
+
 def _get_embedder():
-    """Lazy-load the embedding model on first use (avoids slow startup)."""
+    """Lazy-load the embedding model on first use (avoids slow startup). Under a
+    lock: a first pre_turn during the prewarm thread's load loaded it twice."""
     s = _S()
     if s._embedder is None:
-        register_custom(s.TextEmbedding, s.NS_EMBED_MODEL)
-        # ponytail: see neurag/embedder.py for the measured rationale (~4%
-        # lower resident memory, no latency cost) — keep the two in sync.
-        s._embedder = s.TextEmbedding(s.NS_EMBED_MODEL, threads=2, enable_cpu_mem_arena=False)
+        with _EMBEDDER_LOCK:
+            if s._embedder is None:
+                register_custom(s.TextEmbedding, s.NS_EMBED_MODEL)
+                # ponytail: see neurag/embedder.py for the measured rationale (~4%
+                # lower resident memory, no latency cost) — keep the two in sync.
+                s._embedder = s.TextEmbedding(s.NS_EMBED_MODEL, threads=2, enable_cpu_mem_arena=False)
     return s._embedder
 
 
@@ -141,39 +146,8 @@ def _sqlite_usable(path: "str | None") -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Hybrid vector search: Turso SQL (vector_distance_cos) or Python fallback
+# Vector search over the graph in memory
 # ---------------------------------------------------------------------------
-
-
-def _permanent_vector_failure(exc: Exception, path: str | None = None) -> bool:
-    """True if `exc` says the engine has NO vector_distance_cos at all.
-
-    That's permanent for this process (plain sqlite3, or a pyturso build without
-    it), so the SQL tier is latched off: retrying it every call costs the failed
-    query *plus* the reconnect that follows it. Transient errors (locks, corrupt handle) are NOT latched — they
-    keep the existing drop-and-retry behaviour.
-
-    `path` tells the two cases apart, which the error alone does not. A FILE
-    that fell back to sqlite3 under the L2 downgrade (another process held the
-    lock) raises the same `no such function` as an engine without vectors, but
-    says nothing about the engine: pyturso is fine, that handle lacks the
-    function. Latching the global there switched the native SQL tier off on
-    healthy graphs too — and with it `cross_context_matches`, i.e. context
-    routing. With a known path the skip stays file-scoped: return True (skip
-    THIS file) without touching `_vector_sql_ok`.
-    """
-    if "no such function" not in str(exc).lower():
-        return False
-    s = _S()
-    if path is not None and path in s._db.DEGRADED_PATHS:
-        return True
-    if s._vector_sql_ok:
-        s._vector_sql_ok = False
-        log.warning(
-            "Engine has no vector_distance_cos (%s) — vector search falls back "
-            "to the Python cosine loop for this process.", exc,
-        )
-    return True
 
 
 HUB_MIN_EXCESS = _gap(0.05)   # below this the excess is measurement noise, not a hub
@@ -228,93 +202,49 @@ def hub_penalty(excess: dict[str, float], keyword: str) -> float:
     return e if e >= HUB_MIN_EXCESS else 0.0
 
 
+def _node_matrix(g, dim: int):
+    """(keywords, unit vectors as one matrix) of every node of ``g``. A node
+    without a vector, or with another model's width, is embedded first. Cached on
+    the graph for as long as each node still holds the very same vector."""
+    import numpy as np
+    for nd in g.nodes:
+        if nd.vector is None or len(nd.vector) != dim:
+            nd.vector = _S()._get_embedding(nd.keyword)
+            g.mark_vector_dirty(nd.keyword)
+    nodes = [nd for nd in g.nodes if nd.vector is not None and len(nd.vector) == dim]
+    vecs, kws = [nd.vector for nd in nodes], [nd.keyword for nd in nodes]
+    old = getattr(g, "_matrix_cache", None)
+    if old is None or old[0] != kws or any(x is not y for x, y in zip(old[1], vecs)):
+        m = np.asarray(vecs, dtype=np.float64).reshape(-1, dim)
+        n = np.sqrt((m * m).sum(axis=1, keepdims=True))
+        old = g._matrix_cache = (kws, vecs, m / np.where(n > 0, n, 1.0))
+    return old[0], old[2]
+
+
 def _search_embeddings(
     query_keywords: list[str],
     top_n: int = 8,
     graph=None,
 ) -> list[tuple[str, float]]:
-    import os
+    """The nodes whose NAME is closest to the keywords, best first. One exact scan
+    in memory (~1 ms at 1,200 nodes). Until 2026-12-18 there was a second path, SQL
+    on the graph's file: same answers on 300 real messages, slower, and stale
+    between a change and its save."""
+    import numpy as np
     s = _S()
     g = graph or s._g.get()
-    _cache_key = (id(g), tuple(sorted(query_keywords)), top_n)
+    _cache_key = (id(g), tuple(sorted(query_keywords)))
     _cached = s._turn_search_cache.get(_cache_key)
-    if _cached is not None and _cached[0]() is g:
-        return _cached[1]
-    query_vec = s._get_embedding(" ".join(query_keywords))
-    query_blob = pack_vector(query_vec)
-
-    SIM_THRESHOLD = _sim(0.3)
-    # Hub centering (hub_excess): applied on BOTH tiers, after the raw cosine.
-    # Only hubs can lose rank, so fetching top_n + (number of hubs) from SQL
-    # keeps the adjusted top_n exact.
-    excess = hub_excess(g)
-    n_hubs = sum(1 for e in excess.values() if e >= HUB_MIN_EXCESS)
-
-    if s.TURSO_ENGINE and s._vector_sql_ok:
-        # Only the active graph. The seed DB was merged in here too, and it is
-        # Neuron's own manual: `store_turn`, `dedup`, `consolidate` came back
-        # for every query in every context, even ones that never held them.
-        # On the Turso Cloud tier saves go to the shared store: a local
-        # graph_<ctx>.db is a FROZEN SNAPSHOT whose outdated vectors would
-        # outrank current cloud ones (ghost concepts) — so no file there.
-        adp = s._active_db_path()
-        merged: dict[str, float] = {}
-        if adp and os.path.exists(adp) and not getattr(s._db, "REMOTE_TURSO", False):
-            try:
-                conn = s._db.connect_local(adp)
-                rows = conn.execute(
-                    "SELECT keyword, sim FROM ("
-                    "  SELECT keyword, 1.0 - vector_distance_cos(embedding, ?) AS sim "
-                    "  FROM node_vectors"
-                    ") WHERE sim > ? ORDER BY sim DESC LIMIT ?",
-                    (query_blob, SIM_THRESHOLD, top_n + n_hubs),
-                ).fetchall()
-                conn.close()
-                merged = {kw: round(sim, 4) for kw, sim in rows}
-            except Exception as e:
-                # Any DB/engine error must fall through to the Python path.
-                if not _permanent_vector_failure(e, adp):
-                    log.debug("Turso vector search failed (using Python fallback): %s", e)
-        if merged:
-            adjusted = [(kw, round(v - hub_penalty(excess, kw), 4)) for kw, v in merged.items()]
-            result = sorted(((kw, v) for kw, v in adjusted if v > SIM_THRESHOLD),
-                            key=lambda kv: -kv[1])[:top_n]
-            s._turn_search_cache[_cache_key] = (weakref.ref(g), result)
-            return result
-
-    # --- Python fallback (non-Turso, or every Turso query failed) ---
-    # TRUE cosine; a missing vector is embedded ONCE and cached on the node.
-    # Complexity ceiling (P1 #7): this is an O(N) linear scan over all nodes per
-    # query — fine up to ~1000 nodes (MAX_NODES, default 1000). The Turso path
-    # above is a full scan too: no vector index is created (no vector_top_k).
-    import numpy as np   # the Python dot below cost 4.6M multiplications per 5 pre_turns (02/12)
-    qv = np.asarray(query_vec, dtype=np.float64)
-    q_norm = float(np.sqrt(qv @ qv)) or 1.0
-    scores: list[tuple[str, float]] = []
-    for nd in g.nodes:
-        # A vector of another width is another model's: stale, embedded again.
-        # Until 2026-12-11 it was truncated, a cosine over half a vector.
-        if nd.vector is None or len(nd.vector) != len(qv):
-            nd.vector = s._get_embedding(nd.keyword)
-            g.mark_vector_dirty(nd.keyword)
-        v = nd.vector
-        # length check, not truthiness — numpy arrays raise on `not v`
-        if v is None or len(v) != len(qv):
-            continue
-        vv = np.asarray(v, dtype=np.float64)
-        dot = float(qv @ vv)
-        denom = q_norm * (float(np.sqrt(vv @ vv)) or 1.0)
-        sim = dot / denom - hub_penalty(excess, nd.keyword)
-        # Same floor as the Turso tier (T78): the fallback used `sim > 0`, so
-        # it returned weak matches the SQL tier would filter out — the two
-        # tiers disagreed on what "related" means and could fill top_n with
-        # noise. One threshold, both tiers.
-        if sim > SIM_THRESHOLD:
-            scores.append((nd.keyword, round(sim, 4)))
-    scores.sort(key=lambda x: -x[1])
-    result = scores[:top_n]
-    s._turn_search_cache[_cache_key] = (weakref.ref(g), result)
-    return result
+    if _cached is None or _cached[0]() is not g:
+        q = np.asarray(s._get_embedding(" ".join(query_keywords)), dtype=np.float64)
+        kws, m = _node_matrix(g, len(q))
+        excess, floor = hub_excess(g), _sim(0.3)
+        sims = (m @ (q / (float(np.sqrt(q @ q)) or 1.0))).tolist()
+        scores = [(kw, round(v, 4)) for kw, c in zip(kws, sims)
+                  if (v := c - hub_penalty(excess, kw)) > floor]
+        scores.sort(key=lambda x: -x[1])
+        _cached = s._turn_search_cache[_cache_key] = (weakref.ref(g), scores)
+    return _cached[1][:top_n]
 
 
 def _recall_texts(g, nd) -> list[str]:
@@ -328,8 +258,13 @@ def _recall_texts(g, nd) -> list[str]:
 # (_emb_id(embedder), text) -> unit vector. Its own cache, not `_embed_cache`: one
 # vector per fact is ~6000 texts at MAX_NODES=1000, past that cache's 4096 cap,
 # and an evicted text would be embedded again on every query.
+# One float64 array per text: converting lists at each call cost 83 ms for 2,500
+# texts (02/12), and a list of floats weighs ten times its array.
 _RECALL_VECS: dict = {}
-_RECALL_NP: dict = {}     # (eid, text) -> (the _RECALL_VECS list, it as a numpy array)
+# Guards every write to the recall state below (_RECALL_VECS, _RECALL_LIVE,
+# _recall_disk, _recall_warming): the `recall-warm` thread writes while a search
+# reads. Never held while the model runs, so a search does not wait for a warm-up.
+_RECALL_LOCK = threading.RLock()
 # The embedder id the caches are keyed by: a serial per embedder object, not
 # id(), which Python reuses once an object dies. A test's fake embedder at a
 # freed address got the vectors of the model that lived there (02/12: cached
@@ -349,16 +284,6 @@ def _emb_id(emb) -> int:
         return id(emb)
 
 
-def _as_np(key, raw):
-    """`raw` (a _RECALL_VECS list) as a float64 array, converted once per text:
-    converting every call cost 83 ms for 2,500 texts, a stack of ready arrays
-    7 ms (02/12). Valid only for the very list _RECALL_VECS holds now (`is`),
-    which can be rebuilt. float64 like the Python sum it replaces."""
-    import numpy as np
-    hit = _RECALL_NP.get(key)
-    if hit is None or hit[0] is not raw:
-        hit = _RECALL_NP[key] = (raw, np.asarray(raw, dtype=np.float64))
-    return hit[1]
 # The recall texts of every graph this process has used, by graph id. The cache
 # and its file keep their union: a recall reads the project's graph AND the user
 # graph (2026-11-26), and keeping only the last graph's texts evicted the other
@@ -389,27 +314,31 @@ def _recall_path() -> "str | None":
 
 
 def _recall_from_disk() -> dict:
+    """Called with _RECALL_LOCK held. float32 views of the bytes read, not lists."""
     global _recall_disk
     if _recall_disk is None:
+        import numpy as np
         _recall_disk = {}
         path = _recall_path()
         try:
             with open(path, "rb") as f:
                 head = json.loads(f.readline())
                 if head.get("model") == _S().NS_EMBED_MODEL:
-                    dim = int(head["dim"])
-                    while len(h := f.read(20)) == 20:
-                        vec = array("f")
-                        vec.frombytes(f.read(4 * dim))
-                        _recall_disk[h] = list(vec)
-        except (OSError, TypeError, ValueError, KeyError):
-            pass
+                    size = 4 * int(head["dim"])
+                    while len(h := f.read(20)) == 20 and len(raw := f.read(size)) == size:
+                        _recall_disk[h] = np.frombuffer(raw, dtype=np.float32)
+        except FileNotFoundError:
+            pass                 # the first run
+        except (OSError, TypeError, ValueError, KeyError) as e:
+            log.warning("recall vectors not read from %s, embedding again: %s", path, e)
     return _recall_disk
 
 
 def _recall_to_disk(eid: int, texts: "set[str]") -> None:
+    import numpy as np
     path = _recall_path()
-    rows = [(t, _RECALL_VECS[(eid, t)]) for t in texts if (eid, t) in _RECALL_VECS]
+    with _RECALL_LOCK:
+        rows = [(t, v) for t in texts if (v := _RECALL_VECS.get((eid, t))) is not None]
     if not path or not rows:
         return
     try:
@@ -427,10 +356,10 @@ def _recall_to_disk(eid: int, texts: "set[str]") -> None:
         with open(tmp, "wb") as f:
             f.write((json.dumps({"model": _S().NS_EMBED_MODEL, "dim": len(rows[0][1])}) + "\n").encode())
             for t, v in rows:
-                f.write(hashlib.sha1(t.encode()).digest() + array("f", v).tobytes())
+                f.write(hashlib.sha1(t.encode()).digest() + np.asarray(v, dtype=np.float32).tobytes())
         os.replace(tmp, path)
     except OSError as e:
-        log.debug("recall vectors not saved: %s", e)
+        log.warning("recall vectors not saved: %s", e)
         try:      # a named .tmp left behind would never be overwritten again
             os.remove(tmp)
         except OSError:
@@ -438,15 +367,19 @@ def _recall_to_disk(eid: int, texts: "set[str]") -> None:
 
 
 def _embed_recall(emb, eid: int, texts: list[str]) -> None:
+    import numpy as np
     for t, v in zip(texts, emb.embed(texts, batch_size=_RECALL_BATCH)):
-        v = [float(x) for x in v]
-        norm = sum(x * x for x in v) ** 0.5 or 1.0
-        _RECALL_VECS[(eid, t)] = [x / norm for x in v]
+        v = np.asarray(v, dtype=np.float64)
+        v = v / (float(np.sqrt(v @ v)) or 1.0)
+        with _RECALL_LOCK:
+            _RECALL_VECS[(eid, t)] = v
 
 
 def _fact_text(f: dict) -> str:
-    """What a fact is embedded as: its concepts, then its sentence."""
-    return ", ".join(f["concepts"]) + ". " + f["text"]
+    """What a fact is embedded as: its concepts, then its sentence. Sorted, the order
+    they come back in from the store: in the order written, a new fact was embedded
+    again after each restart, to a slightly different vector (2026-12-18)."""
+    return ", ".join(sorted(f["concepts"])) + ". " + f["text"]
 
 
 # The user's past messages as vectors only (never text), for the deja vu gate: one
@@ -535,9 +468,9 @@ def deja_vu(query: str, graphs, floor: float, exclude: "set | None" = None, embe
             continue
         if embed:      # a caller's own embedding (tests): never mixed with the model's cache
             pairs += [(f, np.asarray(embed(f["situation"]), dtype=np.float64)) for f in cands]
-        else:          # arrays converted once per text (_as_np): converting each call doubled pre_turn
+        else:
             eid = _ensure_recall_vecs(g)
-            pairs += [(f, _as_np((eid, f["situation"]), v)) for f in cands
+            pairs += [(f, v) for f in cands
                       if (v := _RECALL_VECS.get((eid, f["situation"]))) is not None]
     if not pairs:
         return None
@@ -584,38 +517,45 @@ def _ensure_recall_vecs(graph, per: "dict | None" = None) -> int:
     facts = {t for f in getattr(graph, "facts", {}).values() if f["status"] == "active"
              for t in (_fact_text(f), f.get("situation")) if t}   # the situation: deja_vu's own text
     texts = {t for ts in per.values() for t in ts} | facts
-    _RECALL_LIVE[id(graph)] = texts
-    keep = set().union(*_RECALL_LIVE.values())
-    # Facts first: the recall reads facts, and with a cold cache it waited for
-    # every node text too (44 s on a 137-text graph, 2026-11-08).
-    missing = sorted((t for t in texts if (eid, t) not in _RECALL_VECS),
-                     key=lambda t: (t not in facts, len(t)))
-    if missing and persist:
-        disk = _recall_from_disk()
-        for t in missing:
-            v = disk.get(hashlib.sha1(t.encode()).digest())
-            if v is not None:
-                _RECALL_VECS[(eid, t)] = v
-        missing = [t for t in missing if (eid, t) not in _RECALL_VECS]
-    if missing and len(missing) <= _RECALL_INLINE_MAX:
+    with _RECALL_LOCK:
+        _RECALL_LIVE[id(graph)] = texts
+        # Facts first: the recall reads facts, and with a cold cache it waited for
+        # every node text too (44 s on a 137-text graph, 2026-11-08).
+        missing = sorted((t for t in texts if (eid, t) not in _RECALL_VECS),
+                         key=lambda t: (t not in facts, len(t)))
+        if missing and persist:
+            disk = _recall_from_disk()
+            for t in missing:
+                v = disk.get(hashlib.sha1(t.encode()).digest())
+                if v is not None:
+                    _RECALL_VECS[(eid, t)] = v.astype("float64")
+            missing = [t for t in missing if (eid, t) not in _RECALL_VECS]
+        inline = len(missing) <= _RECALL_INLINE_MAX
+        warm = bool(missing) and not inline and not _recall_warming
+        _recall_warming = _recall_warming or warm      # claimed here: one thread, never two
+        big = len(_RECALL_VECS) > 1000
+        keep = set().union(*_RECALL_LIVE.values()) if missing or big else texts
+        if big and not _recall_warming and len(_RECALL_VECS) > 2 * len(keep) + 1000:
+            # old facts and texts no graph in use has any more: drop them
+            _RECALL_VECS = {k: v for k, v in _RECALL_VECS.items() if k[1] in keep}
+
+    def embed() -> None:
         _embed_recall(emb, eid, missing)
         if persist:
             _recall_to_disk(eid, keep)
-    elif missing and not _recall_warming:
-        _recall_warming = True
 
-        def _warm():
-            global _recall_warming
-            try:
-                _embed_recall(emb, eid, missing)
-                if persist:
-                    _recall_to_disk(eid, keep)
-            finally:
-                _recall_warming = False
-        threading.Thread(target=_warm, name="recall-warm", daemon=True).start()
-    if not _recall_warming and len(_RECALL_VECS) > 2 * len(keep) + 1000:
-        # old facts and texts no graph in use has any more: drop them
-        _RECALL_VECS = {k: v for k, v in _RECALL_VECS.items() if k[1] in keep}
+    def warm_up() -> None:
+        global _recall_warming
+        try:
+            embed()
+        except Exception as e:  # noqa: BLE001 — a thread's traceback goes to no log
+            log.warning("recall vectors not computed, retried at the next search: %s", e)
+        finally:
+            _recall_warming = False
+    if warm:
+        threading.Thread(target=warm_up, name="recall-warm", daemon=True).start()
+    elif missing and inline:
+        embed()
     return eid
 
 
@@ -659,24 +599,34 @@ def _names(concept: str, words: set[str], ignored: "frozenset | None" = None) ->
     takes any ending; a shorter one up to 4 letters, so `test` does not reach
     every word that starts with it. (3 letters missed "committare": a usage
     test on 2026-11-08 lost the habit about commits that way.)"""
-    parts = [w for w in _words(concept) if len(w) >= 2]
+    parts = _concept_words(concept)
     # `di` named soglia-di-richiamo and `del` hover-prima-del-clic (live,
     # 2026-11-25). A concept made only of such words keeps them: else no
     # message could ever name it.
     # `ignored`: read once per search by the caller (a stat per concept is slow).
     ignored = _ignored_words() if ignored is None else ignored
-    parts = [w for w in parts if w not in ignored] or parts
-    return any(w in words or any(
-        t.startswith(w) and (len(w) >= 5 or (len(w) >= 3 and len(t) - len(w) <= 4))
-        for t in words)
-        for w in parts)
+    return any(_said(w, words) for w in [w for w in parts if w not in ignored] or parts)
+
+
+@functools.lru_cache(maxsize=16384)
+def _concept_words(concept: str) -> tuple:
+    """Cached: a recall asks it for every concept of every fact, and folding the
+    same names again was 40% of its time (profiled 2026-12-18)."""
+    return tuple(w for w in _words(concept) if len(w) >= 2)
+
+
+def _said(w: str, words: set[str]) -> bool:
+    """One word of a concept is in the message, or starts one of its words (see _names)."""
+    n = len(w)
+    return w in words or (n >= 3 and any(
+        t.startswith(w) and (n >= 5 or len(t) - n <= 4) for t in words))
 
 
 def _names_whole(concept: str, words: set[str]) -> bool:
     """Every word of ``concept`` is named, not one of them: the procedure bonus
     on real messages (2026-11-17) fired on "test" for `test suite` and on "user"
     for `computer-use`, and pushed a profiling procedure into 11 of 209 turns."""
-    return all(_names(w, words, frozenset()) for w in _words(concept) if len(w) >= 2)
+    return all(_said(w, words) for w in _concept_words(concept))
 
 
 @functools.lru_cache(maxsize=16384)
@@ -697,16 +647,21 @@ def _lexical(query: str, facts: list) -> dict:
     message word found in a fact weighs its IDF over the active facts, so a word
     every fact has ("neuron" in this graph) weighs almost nothing; three words
     that a single fact has are a full score."""
-    keys = {f["id"]: _lex_keys(_fact_text(f)) for f in facts}
-    has = lambda t, ks: t in ks or (len(t) >= 5 and t[:5] + "*" in ks)  # noqa: E731
-    n, idf = len(facts), {}
-    for t in (w for w in _words(query) if len(w) >= 3 and not w.isdigit()):
-        df = sum(1 for ks in keys.values() if has(t, ks))
-        if df:
-            idf[t] = math.log(1 + n / df)
+    n = len(facts)
+    toks = [t for t in _words(query) if len(t) >= 3 and not t.isdigit()]
+    # a fact's keys hold a word of 5+ letters with its stem: the stem alone decides
+    asked = {t: t[:5] + "*" if len(t) >= 5 else t for t in toks}
+    found = {f["id"]: ks & _lex_keys(_fact_text(f)) for ks in [frozenset(asked.values())] for f in facts}
+    df: dict = {}
+    for ks in found.values():
+        for k in ks:
+            df[k] = df.get(k, 0) + 1
+    idf: dict = {}
+    for k in asked.values():       # two message words on one stem weigh twice, as before
+        if k in df:
+            idf[k] = idf.get(k, 0.0) + math.log(1 + n / df[k])
     full = 3 * math.log(1 + n)
-    return {fid: min(1.0, sum(v for t, v in idf.items() if has(t, ks)) / full)
-            for fid, ks in keys.items()}
+    return {fid: min(1.0, sum(idf[k] for k in ks) / full) for fid, ks in found.items()}
 
 
 # Experiment 2026-11-28: the named bonus scaled by the concept's rarity,
@@ -802,21 +757,26 @@ def _search_facts(query: str, graph, k: int, min_score: float,
     # `idf_pool`: every fact the caller ranks together (a project's and the
     # user's): a word's rarity over a 49-fact pool alone doubled its weight.
     worded = _lexical(query, idf_pool or active) if lex else {}
-    rare = _concept_rarity(idf_pool or active) if NAMED_IDF > 0 else {}
+    rare = _concept_rarity(idf_pool or active) if NAMED_IDF > 0 and named_bonus else {}
     said = words | _words(around) if unnamed else words
+    # A concept indexes many facts: asked once per search, not once per fact.
+    is_named = functools.cache(lambda c: _names(c, words, ignored))
+    whole = functools.cache(lambda c: _names_whole(c, words))
+    whole_said = functools.cache(lambda c: _names_whole(c, said))
     import numpy as np
     pairs = [(f, v) for f in active if (v := vec(f)) is not None]     # None: still warming
-    arrs = [_as_np((eid, _fact_text(f)), v) if embed is None else np.asarray(v, dtype=np.float64)
-            for f, v in pairs]
-    dots = (np.stack(arrs) @ np.asarray(q, dtype=np.float64)).tolist() if arrs else []
+    arrs = [v for _f, v in pairs]
+    dots = (np.asarray(arrs, dtype=np.float64) @ np.asarray(q, dtype=np.float64)).tolist() if arrs else []
     out = []
-    for (f, v), dot in zip(pairs, dots):
-        named = [c for c in f["concepts"] if _names(c, words, ignored)]
+    for (f, _v), dot in zip(pairs, dots):
+        base = dot + lex * worded.get(f["id"], 0.0)
+        if base + named_bonus + (proc if f["kind"] == "procedure" else 0.0) < min_score - 1e-9:
+            continue            # below the floor even with every bonus: its concepts are not read
+        named = [c for c in f["concepts"] if is_named(c)]
         bonus = named_bonus * max((rare.get(c, 1.0) for c in named), default=1.0) if rare else named_bonus
-        score = (dot + (bonus if named else 0.0)
-                 + lex * worded.get(f["id"], 0.0)
-                 + (proc if f["kind"] == "procedure" and any(_names_whole(c, words) for c in named) else 0.0)
-                 - (unnamed if unnamed and not any(_names_whole(c, said) for c in f["concepts"]) else 0.0))
+        score = (base + (bonus if named else 0.0)
+                 + (proc if f["kind"] == "procedure" and any(whole(c) for c in named) else 0.0)
+                 - (unnamed if unnamed and not any(whole_said(c) for c in f["concepts"]) else 0.0))
         if score >= min_score:
             out.append((f, round(score, 4),
                         named[0] if named else (f["concepts"][0] if f["concepts"] else "")))
@@ -845,6 +805,7 @@ def _with_newer(hits: list, pool: list, vec, exclude=frozenset()) -> list:
     the sequence. One per answer: measured on 8 real messages it fired 3 times,
     every time on a real update; on bench v2, 0.60 adds 0.09 noise per message
     and loses no recall (0.55: 0.14)."""
+    import numpy as np
     shown = {h[0]["id"] for h in hits} | set(exclude)
     when = lambda f: (f.get("turn") or 0, f.get("created_at") or "")  # noqa: E731
     for i, (f, _sc, _kw) in enumerate(hits):
@@ -854,7 +815,7 @@ def _with_newer(hits: list, pool: list, vec, exclude=frozenset()) -> list:
                     or not set(n["concepts"]) & set(f["concepts"])):
                 continue
             vn = vec(n)
-            sim = sum(a * b for a, b in zip(vf, vn)) if vf is not None and vn is not None else 0.0
+            sim = float(np.dot(vf, vn)) if vf is not None and vn is not None else 0.0
             if sim >= NEWER_MIN_SIM and (best is None or sim > best[3]):
                 best = (n, nsc, nkw, sim)
         if best:
@@ -883,6 +844,10 @@ def _search_recall(query: str, top_n: int, graph) -> list[tuple[str, float]]:
 
     A text is embedded only when it is new (a new fact, a new topic); the
     vectors survive a restart in _RECALL_FILE (see the notes above it)."""
+    # asked twice in one pre_turn; a fact added in between is seen
+    memo, key = _S()._turn_search_cache, (id(graph), len(getattr(graph, "facts", ())), query)
+    if (hit := memo.get(key)) is not None and hit[0]() is graph:
+        return hit[1][:top_n]
     per = {nd.keyword: _recall_texts(graph, nd) for nd in graph.nodes}
     eid = _ensure_recall_vecs(graph, per)
     q = _get_embedding(query)
@@ -890,17 +855,14 @@ def _search_recall(query: str, top_n: int, graph) -> list[tuple[str, float]]:
     # 5 pre_turns at 1211 nodes (profiled 02/12, the top cost of a recall).
     # float64 like the Python sum, so the rounded scores do not move.
     import numpy as np
-    if len(_RECALL_NP) > 2 * len(_RECALL_VECS) + 1000:
-        _RECALL_NP.clear()       # texts no graph uses any more
     keys, rows = [], []
     for kw, ts in per.items():
         for t in ts:
-            k = (eid, t)
-            raw = _RECALL_VECS.get(k)
-            if raw is None:      # while warming, a text not embedded yet is skipped
+            v = _RECALL_VECS.get((eid, t))
+            if v is None:        # while warming, a text not embedded yet is skipped
                 continue
             keys.append(kw)
-            rows.append(_as_np(k, raw))
+            rows.append(v)
     if not rows:
         return []
     sims = (np.stack(rows) @ np.asarray(q, dtype=np.float64)).tolist()
@@ -910,6 +872,8 @@ def _search_recall(query: str, top_n: int, graph) -> list[tuple[str, float]]:
             best[kw] = s
     scores = [(kw, round(s, 4)) for kw, s in best.items()]
     scores.sort(key=lambda x: -x[1])
+    if not _recall_warming:
+        memo[key] = (weakref.ref(graph), scores)
     return scores[:top_n]
 
 
@@ -1045,7 +1009,8 @@ def cross_context_matches(query_vec, active_ctx: str, graphs_dir: str,
             out.extend((ctx, kw, round(float(sim), 4)) for kw, sim, emb in rows
                        if set(re.findall(r"\w+", kw.lower())) <= (words or set())
                        or float(sim) - _neutral_sim(emb) > CROSS_NEUTRAL_MARGIN)
-        except Exception as e:  # noqa: BLE001 — motore senza vector SQL, file in uso, ...
-            log.debug("cross-context search skipped %s: %s", ctx, e)
+        except Exception as e:  # noqa: BLE001 — engine without vector SQL, a file in use
+            log.log(logging.DEBUG if "no such function" in str(e).lower() else logging.WARNING,
+                    "cross-context search skipped %s: %s", ctx, e)
     out.sort(key=lambda r: -r[2])
     return out[:top_n]

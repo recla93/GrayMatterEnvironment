@@ -17,6 +17,7 @@ than a blocked message.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -112,6 +113,60 @@ def session_memory(transcript: str) -> tuple[bool, list]:
     return shown, sorted(ids)
 
 
+# In store_turn's answer, the facts it kept: "facts: 2 saved — #id kind supersedes #old, #id kind".
+_SAVED_ID = re.compile(r"(?:— |, )#([0-9a-f]{8})\b")
+
+
+# A fact this many tokens back may have slipped from the model's attention: it may be
+# recalled again, in its short form. An indication, not a measured limit (the user, 2026-12-16).
+_w = os.environ.get("GM_SEEN_WINDOW", "")
+SEEN_WINDOW = int(_w) if _w.isdigit() and int(_w) else 300_000
+
+
+def _context_size(e: dict) -> int:
+    """Tokens in the context when this answer was written, as the host records them."""
+    u = (e.get("message") or {}).get("usage") if isinstance(e.get("message"), dict) else None
+    return sum(int((u or {}).get(k) or 0) for k in
+               ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+
+
+def in_context(entries: list, window: int = 0) -> tuple[list, list]:
+    """(near, far): ids of the facts in the model's context, those this hook showed,
+    those it saved, and those a pre_turn of its own returned. Near = less than `window`
+    tokens ago: not recalled. Far = it may have lost them: a short line refreshes it.
+    What came before the last compaction is in neither: it comes back as new. No token count in the
+    transcript: nothing is far. Only the memory tools' own answers count, matched by
+    call id: a command that prints the same text gave the model no fact."""
+    window = window or SEEN_WINDOW
+    asked, seen, now = {}, {}, 0         # id -> context size when it was last in front of the model
+    for e in entries:
+        if e.get("isSidechain"):         # a subagent's conversation, not this one
+            continue
+        if e.get("isCompactSummary"):
+            seen.clear()
+        now = _context_size(e) or now
+        a = e.get("attachment") if isinstance(e.get("attachment"), dict) else {}
+        if a.get("type") == "hook_additional_context":
+            for c in a.get("content") or []:
+                seen.update(dict.fromkeys(SHOWN_ID.findall(str(c)), now))
+        for b in _blocks(e):
+            name = str(b.get("name", ""))
+            if b.get("type") == "tool_use" and _is_memory_tool(name):
+                asked[b.get("id")] = name
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in asked:
+                c = b.get("content")
+                text = c if isinstance(c, str) else "\n".join(
+                    str(x.get("text") or "") for x in c or [] if isinstance(x, dict))
+                if asked[b["tool_use_id"]].endswith("store_turn"):
+                    text = "\n".join(ln for ln in text.splitlines() if SAVED.match(ln))
+                    ids = _SAVED_ID.findall(text)
+                else:
+                    ids = SHOWN_ID.findall(text)
+                seen.update(dict.fromkeys(ids, now))
+    near = {i for i, at in seen.items() if now - at < window}
+    return sorted(near), sorted(seen.keys() - near)
+
+
 def chosen_context(payload: dict) -> str:
     """The context this session switched to, or "": the host says it (OpenCode's
     plugin sends `context`), or the transcript holds the switch_context call
@@ -165,8 +220,9 @@ def _recall(payload: dict, prompt: str, session: str) -> str:
     # cwd: the KB pointer skips documents already on disk where the model works.
     entries = _entries(str(payload.get("transcript_path") or ""))
     model, self_off = session_model(entries)
+    ids, far = in_context(entries)
     return fit(_ipc({"action": "recall", "prompt": user_text(prompt)[:300], "session": session,
-                     "profile": profile, "exclude": ids, "cwd": str(payload.get("cwd") or ""),
+                     "profile": profile, "exclude": ids, "brief": far, "cwd": str(payload.get("cwd") or ""),
                      "context": chosen_context(payload), "model": model, "self_off": self_off,
                      "around": previous_exchange(entries, user_text(prompt))}),
                BUDGET + (0 if profile_shown else PROFILE_BUDGET))

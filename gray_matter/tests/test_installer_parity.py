@@ -256,25 +256,25 @@ def test_gm_keeps_a_saved_embedding_model(suffix):
 @pytest.mark.parametrize("project", ["gray_matter", "neuron"])
 @pytest.mark.parametrize("suffix", [".ps1", ".sh"])
 def test_a_reinstall_keeps_the_memorys_model(project, suffix):
-    """The menu's first entry became mpnet on 2026-11-27: a reinstall that saved
-    it without asking would have re-spaced every MiniLM memory."""
+    """A reinstall that saved the menu's default without asking would re-space a
+    memory built with another model (mpnet's, off the menu since 2026-12-18)."""
     src = _read(project, suffix)
     assert "saved_embed_model" in src, f"{project}/install{suffix}: a reinstall can switch the model"
-    first = src.index("paraphrase-multilingual-mpnet-base-v2")
-    assert first < src.index("paraphrase-multilingual-MiniLM-L12-v2"), f"{project}/install{suffix}: the menu order moved"
 
 
 @pytest.mark.parametrize("project", ["gray_matter", "neuron"])
 @pytest.mark.parametrize("suffix", [".ps1", ".sh"])
 def test_granite_is_the_default_on_every_pc(project, suffix):
     """2026-12-10: granite's working set stayed under MiniLM's on 200 live facts,
-    so no RAM rule picks MiniLM. The default is the menu's third entry, granite."""
+    so no RAM rule picks MiniLM. The default is the menu's first entry, granite;
+    mpnet is not offered (2026-12-18: no better recall, three times the size)."""
     src = _read(project, suffix)
     assert "lt 12" not in src and "RamGB" not in src and "RAM_GB" not in src, f"{project}/install{suffix}: a RAM rule is back"
-    third = ("$EmbedDefault = 2" if suffix == ".ps1" else 'EM_DEF="$' + ("GM_" if project == "gray_matter" else "") + 'EM_3"')
-    assert third in src, f"{project}/install{suffix}: granite is not the default"
+    first = ("$EmbedDefault = 0" if suffix == ".ps1" else 'EM_DEF="$' + ("GM_" if project == "gray_matter" else "") + 'EM_1"')
+    assert first in src, f"{project}/install{suffix}: granite is not the default"
     entries = [l for l in src.splitlines() if "multilingual (EN+IT)" in l and ("@{ name" in l or "EM_" in l)]
-    assert "granite-embedding-97m-multilingual-r2" in entries[2], entries
+    assert len(entries) == 2 and "granite-embedding-97m-multilingual-r2" in entries[0], entries
+    assert not any("mpnet" in m for m in _offered_models(project, suffix))
 
 
 @pytest.mark.parametrize("suffix", [".ps1", ".sh"])

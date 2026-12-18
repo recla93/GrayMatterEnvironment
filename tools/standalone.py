@@ -22,6 +22,10 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+# The editable installs point at the main checkout, also when this runs in a worktree
+# inside it: the paths to take out are all those under the main one (2026-12-18).
+MAIN = Path(subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=REPO,
+                           capture_output=True, text=True, check=True).stdout.strip()).resolve().parent
 # name -> (the folders copied, the tool whose tests run); as in standalone.yml
 CONFIGS = {
     "neuron": (("neuron",), "neuron"),
@@ -46,7 +50,7 @@ def run(name: str) -> tuple[bool, str]:
     try:
         boot = home / "_boot"
         boot.mkdir()
-        (boot / "sitecustomize.py").write_text(SITECUSTOMIZE.format(repo=str(REPO)), encoding="utf-8")
+        (boot / "sitecustomize.py").write_text(SITECUSTOMIZE.format(repo=str(MAIN)), encoding="utf-8")
         for f in folders:
             shutil.copytree(REPO / f, home / f, ignore=IGNORE)
         roots = [str(home / "neuron" / "src") if f == "neuron" else str(home) for f in folders]

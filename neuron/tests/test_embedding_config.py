@@ -72,10 +72,11 @@ def test_granite_profile(monkeypatch):
     import neuron.models as m
     monkeypatch.setattr(m, "EMBED_MODEL", "ibm-granite/granite-embedding-97m-multilingual-r2")
     assert m.sim(0.40) == 0.798 and m.gap(0.15) == 0.0375
-    assert m.tuned("fact_floor", 0.40) == 0.82 and m.tuned("dejavu", 0.60) == 0.865
+    assert m.gap(0.20, "named") == 0.025 and m.gap(0.15, "window") == 0.075, "its own weights, not mpnet's carried"
+    assert m.tuned("fact_floor", 0.40) == 0.825 and m.tuned("dejavu", 0.60) == 0.865
     assert m.tuned("anything_else", 0.60) == m.sim(0.60) == 0.858
     monkeypatch.setattr(m, "EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
-    assert m.gap(0.15) == 0.15 and m.tuned("fact_floor", 0.40) == 0.40
+    assert m.gap(0.15) == 0.15 == m.gap(0.15, "window") and m.tuned("fact_floor", 0.40) == 0.40
 
 
 def test_custom_onnx_model_is_registered_once():

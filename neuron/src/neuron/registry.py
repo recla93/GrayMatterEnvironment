@@ -11,6 +11,7 @@ import contextvars
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -127,6 +128,7 @@ class GraphRegistry:
                                   "(empty context, materialised on demand)", saved)
         except Exception as e:  # noqa: BLE001 — unreadable pointer: start in "default"
             log.debug("active context not restored from %s: %s", self._active_file, e)
+        self._unreadable: dict[str, float] = {}     # context -> when to try it again
         self._cross_db = os.path.join(graphs_dir, "_cross_links.json")
         self._load_cross_links()
 
@@ -294,6 +296,24 @@ class GraphRegistry:
             pass
         return out
 
+    def readable_contexts(self) -> list[str]:
+        """The contexts on disk whose graph loads, sorted. For whoever reads them
+        all: one damaged or locked file is skipped with a warning, tried again after
+        a minute, and the other projects keep answering."""
+        out = []
+        for ctx in sorted(self._contexts_on_disk()):
+            if ctx not in self._graphs:
+                if time.monotonic() < self._unreadable.get(ctx, 0.0):
+                    continue
+                try:
+                    self.get(ctx)
+                except Exception as e:  # noqa: BLE001 — whatever it is, it is that file's
+                    self._unreadable[ctx] = time.monotonic() + 60
+                    log.warning("context %r skipped, its graph cannot be read: %s", ctx, e)
+                    continue
+            out.append(ctx)
+        return out
+
     def list_contexts(self, parent: str | None = None) -> list[dict[str, Any]]:
         # This listed `self._graphs` — the contexts already touched IN THIS
         # PROCESS — while calling itself "all available contexts". On a freshly
@@ -306,8 +326,7 @@ class GraphRegistry:
         # ponytail: `get()` loads each one to count its nodes, which is a read
         # of every graph file on an explicit user action, then cached. Swap in a
         # cheap SELECT COUNT if someone ends up with enough contexts to notice.
-        for ctx in self._contexts_on_disk():
-            self.get(ctx)
+        self.readable_contexts()        # loads them
         result = []
         prefix = (parent or "").lower().strip("/")
         for ctx in sorted(self._graphs):
@@ -356,30 +375,6 @@ class GraphRegistry:
         g   = self.get(ctx)
         db  = self._db_path(ctx)
         g.save_sqlite(db, context=ctx)
-
-    def context_tree(self) -> dict[str, Any]:
-        root: dict[str, Any] = {"name": "default", "children": []}
-        for ctx in sorted(self._graphs):
-            if ctx == "default":
-                continue
-            parts = ctx.split("/")
-            node  = root
-            for i, part in enumerate(parts):
-                path     = "/".join(parts[:i + 1])
-                children = node.setdefault("children", [])
-                existing = next((c for c in children if c["name"] == part), None)
-                if not existing:
-                    g = self._graphs.get(path)
-                    existing = {
-                        "name":     part,
-                        "path":     path,
-                        "nodes":    len(g.nodes) if g else 0,
-                        "links":    len(g.links) if g else 0,
-                        "children": [],
-                    }
-                    children.append(existing)
-                node = existing
-        return root
 
     # ------------------------------------------------------------------
     # Cross-context links

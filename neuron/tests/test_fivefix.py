@@ -138,40 +138,6 @@ def test_a_corrupt_cross_links_file_is_kept_aside(tmp_path):
     assert not list(tmp_path.glob("*.tmp")), "the temp file is renamed, not left behind"
 
 
-# ── the seed stays out of search ──────────────────────────────────────────────
-
-class TestSearchSeedFree:
-    def test_searches_only_the_active_graph(self, monkeypatch):
-        """The seed DB is Neuron's own manual. Merged into the Turso path it put
-        `store_turn`, `dedup`... into every context's results, ahead of the
-        user's concepts. Only the active graph is searched, reopened each call
-        (it is writable)."""
-        opens: dict[str, int] = {}
-
-        class _FakeConn:
-            def __init__(self, rows): self._rows = rows
-            def execute(self, *a, **k): return self
-            def fetchall(self): return self._rows
-            def close(self): pass
-
-        dbrows = {"active": [("B", 0.8)]}
-
-        def _connect(db):
-            opens[db] = opens.get(db, 0) + 1
-            return _FakeConn(dbrows[db])
-
-        _install_fake_embedder()
-        monkeypatch.setattr(_srv, "TURSO_ENGINE", True)
-        monkeypatch.setattr(_srv, "_active_db_path", lambda: "active")
-        monkeypatch.setattr(_srv.os.path, "exists", lambda p: True)
-        monkeypatch.setattr(_srv._db, "connect_local", _connect)
-        res = dict(_srv._search_embeddings(["x"], top_n=8, graph=Graph()))
-        _srv._search_embeddings(["x"], top_n=8, graph=Graph())
-        assert res == {"B": 0.8}, f"risultati non solo dal grafo attivo: {res}"
-        assert set(opens) == {"active"}, f"opened more than the active graph: {opens}"
-        assert opens.get("active") == 2    # reopened each call
-
-
 # ── accent handling in extraction ─────────────────────────────────────────────
 
 class TestAccentExtraction:

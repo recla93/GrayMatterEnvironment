@@ -62,7 +62,6 @@ SUGGEST = {
     "embed_model": [
         "",  # = segue Neuron (multilingue 384-dim)
         "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",  # 384
-        "sentence-transformers/paraphrase-multilingual-mpnet-base-v2",  # 768
     ],
 }
 

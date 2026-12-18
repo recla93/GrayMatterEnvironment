@@ -56,12 +56,9 @@ _TMP = tempfile.mkdtemp(prefix="neuron-bench-")
 # Before importing neuron: the graph dir, turns.jsonl and backups all follow it.
 os.environ["NS_GRAPHS_DIR"] = _TMP
 os.environ["NEURON_NO_DOTENV"] = "1"
-# The saved results are mpnet's: the gate compares code, not models. Granite
-# became the default on 2026-12-11; measure another model by setting it.
-# A set may name its own (recall_mock.json: granite, the model in production).
-_set = next((b for a, b in zip(sys.argv, sys.argv[1:]) if a == "--set"), "") if __name__ == "__main__" else ""
-os.environ.setdefault("NS_EMBED_MODEL", (json.loads(pathlib.Path(_set).read_text(encoding="utf-8")).get("embed_model") if _set else "")
-                      or "sentence-transformers/paraphrase-multilingual-mpnet-base-v2")
+# The model in production, as the saved results since 2026-12-18 (mpnet's before);
+# measure another one by setting it.
+os.environ.setdefault("NS_EMBED_MODEL", "ibm-granite/granite-embedding-97m-multilingual-r2")
 sys.path.insert(0, str(_HERE.parent / "src"))
 
 
@@ -238,6 +235,7 @@ def main() -> int:
     results = [asyncio.run(run_mode(m, data)) for m in (a.mode or MODES)]
     if a.json:
         print(json.dumps({"set": pathlib.Path(a.set).name, "set_version": data["version"],
+                          "embed_model": os.environ["NS_EMBED_MODEL"],
                           "saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "results": results},
                          ensure_ascii=False, indent=1))
         return 0

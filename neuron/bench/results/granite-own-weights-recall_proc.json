@@ -1,0 +1,37 @@
+{
+ "set": "recall_proc.json",
+ "set_version": 3,
+ "embed_model": "ibm-granite/granite-embedding-97m-multilingual-r2",
+ "saved": "2026-12-18T17:17:17",
+ "results": [
+  {
+   "mode": "message",
+   "stored": 41,
+   "facts": 41,
+   "recall": 0.7,
+   "found": 14,
+   "expected": 20,
+   "full": 9,
+   "messages": 14,
+   "noise": 0.43,
+   "off_topic": 0,
+   "chars": 841,
+   "quiet": 0,
+   "quiet_procs": 0,
+   "exact": 6,
+   "precision": 0.7,
+   "tempted": 0,
+   "quiet_facts": 0,
+   "flashes": 3,
+   "off_topic_flashes": 0,
+   "doubt_auc": {
+    "top1": 0.6,
+    "margin": 0.64
+   },
+   "doubt_groups": [
+    5,
+    9
+   ]
+  }
+ ]
+}

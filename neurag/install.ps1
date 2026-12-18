@@ -270,8 +270,7 @@ function Ensure-Python {
 # var: the MCP client respawns the server from an arbitrary cwd.
 # Names/dims verified against fastembed's list_supported_models().
 $EmbedModels = @(
-    @{ name = "";                                                            dim = 0;    size = "0 MB";   note = "MiniLM-L12 multilingual (paraphrase-multilingual-MiniLM-L12-v2) - default, best on documents" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "mpnet multilingual - Neuron's heaviest choice, worse here on documents (2x storage)" }
+    @{ name = "";                                                            dim = 0;    size = "0 MB";   note = "MiniLM-L12 multilingual (paraphrase-multilingual-MiniLM-L12-v2) - default, best on documents" }
 )
 function Select-EmbedModel {
     if ($EmbedModel) {
@@ -279,25 +278,14 @@ function Select-EmbedModel {
         # Unknown name is not an error: fastembed supports more than we list.
         return @{ name = $EmbedModel; dim = 0; size = "?"; note = "custom" }
     }
-    if (-not $Ask) { return $EmbedModels[0] }
-    Write-Host "`n  Embedding model for the vault (downloaded once):"
-    for ($i = 0; $i -lt $EmbedModels.Count; $i++) {
-        $m = $EmbedModels[$i]
-        Write-Host ("    [{0}] {1}" -f ($i + 1), $m.note)
-        if ($m.name) {
-            Write-Host ("        {0}  ({1}-dim, {2})" -f $m.name, $m.dim, $m.size)
-        }
-    }
-    Write-Host ""
-    Write-Host "  Changing this later requires re-indexing the whole vault."
-    $a = Read-Answer "  Choice [1]"
-    if ($a -match '^[1-9][0-9]*$' -and [int]$a -le $EmbedModels.Count) { return $EmbedModels[[int]$a - 1] }
+    # One model on the menu (mpnet left on 2026-12-18): nothing to ask.
     return $EmbedModels[0]
 }
 function Save-EmbedModel([string]$Vpy, $Model) {
-    if (-not $Model.name) { Write-Host "  Embedding model: the default, MiniLM-L12 multilingual." }
+    # Nothing chosen, nothing written: saving "" reset a vault built with another model (as install.sh).
+    if (-not $Model.name) { Write-Host "  Embedding model: the saved one, else the default, MiniLM-L12 multilingual."; return }
     $dim = $Model.dim
-    if ($Model.name -and $dim -eq 0) {
+    if ($dim -eq 0) {
         # No 2>$null here: redirecting a native exe's stderr in PS 5.1 wraps
         # each line in an ErrorRecord and turns it fatal under EAP=Stop (the
         # rule test_no_native_stderr_redirect_in_powershell enforces).
@@ -319,7 +307,6 @@ settings.set('embed_model', os.environ['NS_EMBED_NAME_SAVE'])
 settings.set('embed_dim', $dim)
 print('saved')"
     if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: could not save the model choice - the default stays active."; return }
-    if (-not $Model.name) { return }        # nothing extra to fetch for the default
 
     Write-Host "`n  Downloading the embedding model ($($Model.size), one-time)."
     Write-Host "  Large models take several minutes - this is NOT frozen."

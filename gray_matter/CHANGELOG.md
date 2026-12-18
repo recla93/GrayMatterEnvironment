@@ -1,6 +1,17 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- The installers offer two embedding models, Granite R2 (default) and MiniLM: mpnet left the menu.
+  A memory built with it keeps it.
+- **The recall hides what the model still has in front of it, and only that.** The hook
+  excludes the facts it showed, those the model saved in the session and those its own
+  `pre_turn` returned, when they came less than 300,000 tokens ago (`GM_SEEN_WINDOW`) and
+  after the last compaction. Farther back, a fact may return as a short line with its
+  `#id`, to refresh the model. Before, a shown fact stayed hidden for the whole session, and
+  a fact just saved came back. Claude Code only: it needs a readable transcript.
+- **A message of fewer than four plain words gets no recalled facts** ("yes, install it"):
+  they ask for nothing a guess can find. A number, a path, an id or an
+  error still asks; the state at the start of a session still comes.
 - **A session's first message gets the state, not guesses.** With no previous exchange
   there is nothing to compare it with: pendings, handoff and profile still come; recalled
   facts, flash, KB pointer and the proposal of another context start with the second message.

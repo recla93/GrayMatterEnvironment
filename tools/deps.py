@@ -51,7 +51,7 @@ GONE = {"gray_matter_brainstorm", "brainstorm_hint", "_brainstorm_hint", "_tool_
         "_inject_neuron_mode", "_stimulus_block", "take_staged_stimulus", "stimulus_candidates",
         "spark_fact", "focus_boost", "append_turn", "STAGE_FRESH_SECONDS",
         "NEURON_STIMULUS_MIN_ACTIVATION", "NEURON_CONFIRM_HINT", "_confirm_hint_enabled",
-        "_tool_around"}
+        "_tool_around", "_build_context_window", "_permanent_vector_failure"}
 
 
 def files(root: Path):

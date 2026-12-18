@@ -1636,9 +1636,19 @@ async def _ctx_from_paths(session: str, cwd: str, paths: list) -> str:
     return target
 
 
+# A message this short asks for nothing a guess can find (2026-12-16). An id, a number, a path or an error still asks.
+SHORT_WORDS = 4
+_SPECIFIC = re.compile(r"[\d_/\\#@`:]|\w\.\w|[a-z][A-Z]")
+
+
+def _too_short(q: str) -> bool:
+    return len(q.split()) < SHORT_WORDS and not _SPECIFIC.search(q)
+
+
 async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
                        exclude: "list | None" = None, cwd: str = "", context: str = "",
-                       around: str = "", model: str = "", self_off: bool = False) -> str:
+                       around: str = "", model: str = "", self_off: bool = False,
+                       brief: "list | None" = None) -> str:
     """ADR-014: what the UserPromptSubmit hook injects, composed in ONE IPC call.
 
     Context, KB pointer, plus the flash. The KB search needs only
@@ -1657,14 +1667,17 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
     # A session's opening message has nothing to be compared with: it gets the state
     # (pendings, handoff, profile) and no guess. Facts, deja vu, flash, KB pointer and
     # the proposal of another context start with the second (the user, 2026-12-15).
-    opening = first and not (around or "").strip()
+    q = " ".join(prompt.split())[:300]
+    # A message of a few plain words gets no guess either.
+    opening = (first and not (around or "").strip()) or _too_short(q)
     from gray_matter.memhook import BUDGET, HOOK_WRAP, PROFILE_BUDGET, fit
     _HOOK_TURN[session] = time.time()
     t0 = time.monotonic()
     shown, flashed = _HOOK_SEEN.setdefault(session, (set(), set()))
+    if profile is not None:      # the hook read the transcript: that is the record, and after
+        flashed.clear()          # a compaction a fact the model no longer sees may come back
     flashed.update(str(i) for i in (exclude or []))
     before = (set(shown), set(flashed))
-    q = " ".join(prompt.split())[:300]
     kb_task = asyncio.ensure_future(asyncio.sleep(0, "") if opening else _kb_vector_pointer(q, shown, cwd))
     # The whole message is the topic, no extracted keywords: pre_turn searches
     # each keyword as its own key, and extract (a closed stopword list) handed
@@ -1678,6 +1691,8 @@ async def _hook_recall(prompt: str, session: str, profile: "bool | None" = None,
             "max_tokens": (BUDGET - HOOK_WRAP) // 4}     # its room: pre_turn packs whole facts in it
     if opening:
         args["_opening"] = True
+    if brief:                                  # seen long ago in this session: a short line is enough
+        args["_brief"] = [str(i) for i in brief]
     if around:                                 # the previous exchange: names concepts, never embedded
         args["around"] = around[:2000]
     # The context the user chose in this session (a switch_context the hook saw)
@@ -2029,7 +2044,8 @@ async def _ipc_listener(*, exit_on_busy: bool = True):
                             str(msg.get("prompt") or ""), str(msg.get("session") or ""),
                             msg.get("profile"), msg.get("exclude"), str(msg.get("cwd") or ""),
                             str(msg.get("context") or ""), str(msg.get("around") or ""),
-                            str(msg.get("model") or ""), bool(msg.get("self_off")))}
+                            str(msg.get("model") or ""), bool(msg.get("self_off")),
+                            msg.get("brief"))}
                     except Exception as e:
                         response = {"error": str(e)}
                 elif action == "turn":

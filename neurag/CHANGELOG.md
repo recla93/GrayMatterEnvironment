@@ -1,5 +1,10 @@
 # Changelog — NeuRAG
 
+## Unreleased
+- The installer no longer asks for the embedding model: mpnet left the menu, the multilingual
+  MiniLM is the only choice (`-EmbedModel` / `--embed-model` still take any other).
+- Windows: a reinstall keeps the saved embedding model; it reset it to the default.
+
 ## 1.9.3 (2026-12-03)
 - **NeuRAG is paused in the suite** (Gray Matter 1.12.0): the models did not
   use the knowledge base and its worker cost ~700 MB. The full installer

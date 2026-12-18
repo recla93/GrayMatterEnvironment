@@ -1,6 +1,5 @@
 {
  "version": 1,
- "embed_model": "ibm-granite/granite-embedding-97m-multilingual-r2",
  "what": "Mock memory of 8 projects with different stacks, written by meta/muse-ember-1.1:free (free, 2026-12-15): invented, no real data. Three names are real projects, their facts are not.",
  "rules": {
   "expect": "By construction: the facts written as the ones that change the answer of that scenario. Never edited after seeing a run; a wrong scenario is removed and the version raised.",

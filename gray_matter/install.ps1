@@ -990,14 +990,15 @@ if ($NeuronDir) {
 # the choice. Same list and same persistence (neuron.config.set_user_env) as
 # neuron/install.ps1 — keep the two in sync.
 $EmbedModels = @(
-    @{ name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"; dim = 768;  size = "1.0 GB"; note = "multilingual (EN+IT) - best recall, heaviest (2x storage per vector); suite ~2.5 GB RAM (8 GB PC minimum)" },
-    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light; suite ~1.5 GB RAM" },
-    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - default: mpnet's recall with less noise, lighter than MiniLM; suite ~1.5 GB RAM" }
+    @{ name = "ibm-granite/granite-embedding-97m-multilingual-r2"; dim = 384;  size = "370 MB"; note = "multilingual (EN+IT) - default, best recall; suite ~1.5 GB RAM" },
+    @{ name = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"; dim = 384;  size = "220 MB"; note = "multilingual (EN+IT) - light; suite ~1.5 GB RAM" }
 )
 # Granite is the default on every PC (2026-12-10): embedding 200 live facts in
-# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB), and
-# on 08/12 it kept mpnet's useful facts; so no RAM rule picks MiniLM any more.
-$EmbedDefault = 2
+# one process, its working set stayed under MiniLM's (1.81 against 1.94 GB);
+# no RAM rule picks MiniLM any more.
+# Two choices since 2026-12-18: mpnet left the menu, no better recall for 1.0 GB and
+# vectors twice as wide. A memory built with it keeps it (saved_embed_model).
+$EmbedDefault = 0
 function Select-GmEmbedModel {
     if ($EmbedModel) {
         foreach ($m in $EmbedModels) { if ($m.name -eq $EmbedModel) { return $m } }

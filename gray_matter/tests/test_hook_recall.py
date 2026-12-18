@@ -287,6 +287,94 @@ def test_the_hook_reads_what_it_injected_from_the_transcript(tmp_path):
     assert mh.session_memory(str(tmp_path / "missing.jsonl")) == (False, [])
 
 
+def _call(i, tool, result, **entry):
+    return [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": tool, "input": {}}]}, **entry},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i,
+                                                      "content": [{"type": "text", "text": result}]}]}, **entry}]
+
+
+def test_a_fact_the_model_saved_or_read_is_already_in_its_context():
+    from gray_matter import memhook as mh
+    saved = "Turn 9 saved.\nfacts: 2 saved — #aaaaaaaa decision supersedes #bbbbbbbb, #cccccccc idea, comes_from #dddddddd\nsaved in 'x'"
+    store = _call("t1", "mcp__gray-matter__store_turn", saved)
+    read = _call("t2", "mcp__gray-matter__pre_turn", "facts: [fix] as #99999999 says, wal (wal) #eeeeeeee | [fact] x (y) #ffffffff (27/11)")
+    assert mh.in_context(store + read) == (["aaaaaaaa", "cccccccc", "eeeeeeee", "ffffffff"], [])
+    assert mh.in_context(_call("t3", "Bash", saved)) == ([], []), "a command that prints the same text saved nothing"
+    assert mh.in_context(_call("t4", "mcp__gray-matter__store_turn", saved, isSidechain=True)) == ([], []), "a subagent's context"
+    summary = [{"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}]
+    assert mh.in_context(store + summary + read) == (["eeeeeeee", "ffffffff"], []), "gone with the compaction: it may come back"
+
+
+def test_a_fact_far_back_in_the_context_may_come_back():
+    """2026-12-16: the window is in the tokens the host records, for what the hook showed too."""
+    from gray_matter import memhook as mh
+
+    def size(n):
+        return {"type": "assistant", "message": {"content": [], "usage": {
+            "input_tokens": 1, "cache_read_input_tokens": n - 2, "cache_creation_input_tokens": 1}}}
+    hook = {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": ["facts: [fix] w (w) #bbbbbbbb"]}}
+    both = ["aaaaaaaa", "bbbbbbbb"]
+    start = [size(50_000), hook] + _call("t1", "mcp__gray-matter__store_turn", "facts: 1 saved — #aaaaaaaa fix")
+    assert mh.in_context(start + [size(349_999)]) == (both, [])
+    assert mh.in_context(start + [size(350_000)]) == ([], both), "300,000 tokens later both may come back, short"
+    assert mh.in_context(start + [size(200_000), hook, size(400_000)]) == (["bbbbbbbb"], ["aaaaaaaa"]), "shown again: near again"
+    assert mh.in_context(start + [{**size(900_000), "isSidechain": True}]) == (both, []), "a subagent's size"
+    assert mh.in_context(start[1:]) == (both, []), "no token count: nothing is far"
+
+
+def test_the_recall_hook_sends_the_facts_in_context_as_excluded(tmp_path, monkeypatch):
+    from gray_matter import memhook as mh
+    t, sent = tmp_path / "t.jsonl", []
+    t.write_text("\n".join(json.dumps(x) for x in _call("t1", "mcp__gray-matter__store_turn", "facts: 1 saved — #aaaaaaaa fix")), encoding="utf-8")
+    monkeypatch.setattr(mh, "_ipc", lambda m: sent.append(m) or "")
+    mh.recall({"prompt": "how do we build the installer?", "session_id": "s", "transcript_path": str(t)})
+    assert sent[0]["exclude"] == ["aaaaaaaa"] and sent[0]["brief"] == [] and sent[0]["profile"] is None, sent
+    far = [{"type": "assistant", "message": {"content": [], "usage": {"input_tokens": 400_000}}}]
+    t.write_text("\n".join(json.dumps(x) for x in [{**far[0], "message": {"content": [], "usage": {"input_tokens": 9}}}]
+                           + _call("t1", "mcp__gray-matter__store_turn", "facts: 1 saved — #aaaaaaaa fix") + far), encoding="utf-8")
+    mh.recall({"prompt": "how do we build the installer?", "session_id": "s", "transcript_path": str(t)})
+    assert sent[1]["exclude"] == [] and sent[1]["brief"] == ["aaaaaaaa"], sent
+
+
+def test_a_far_fact_travels_as_brief_to_neuron(srv, monkeypatch):
+    seen, fake = [], srv._call_server_async
+
+    async def spy(server, tool, args):
+        seen.append((tool, args))
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+    asyncio.run(srv._hook_recall("a message long enough", "s-far", profile=False, exclude=["bbbbbbbb"], around="x", brief=["aaaaaaaa"]))
+    args = next(a for t, a in seen if t == "pre_turn")
+    assert args["_brief"] == ["aaaaaaaa"] and args["exclude"] == ["bbbbbbbb"], args
+
+
+def test_the_transcript_decides_what_is_still_hidden(srv, monkeypatch):
+    """The daemon's own memory of a session must not outlive a compaction the transcript shows."""
+    excluded = _ctx_spy(srv, monkeypatch, ["", "", ""])
+    for ids, profile in ((["aaaaaaaa"], False), ([], False), ([], None)):
+        asyncio.run(srv._hook_recall("a message long enough", "s-compact", profile=profile, exclude=ids, around="x"))
+    assert excluded == [["aaaaaaaa"], [], []], excluded
+
+
+def test_a_message_of_a_few_plain_words_gets_no_guess(srv, monkeypatch):
+    seen, fake = [], srv._call_server_async
+
+    async def spy(server, tool, args):
+        seen.append((tool, args))
+        return await fake(server, tool, args)
+    monkeypatch.setattr(srv, "_call_server_async", spy)
+    for msg, quiet in (("Sì, installa", True), ("Verifica reale fatta?", True), ("KeyError: 'embedding'", False),
+                       ("apri server.py", False), ("cos'è #0a1b2c3d", False), ("ModuleNotFoundError", False),
+                       ("come si installa adesso?", False)):
+        seen.clear()
+        asyncio.run(srv._hook_recall(msg, "s-short", profile=False, around="an earlier exchange"))
+        assert next(a for t, a in seen if t == "pre_turn").get("_opening", False) is quiet, msg
+        assert quiet is ({t for t, _a in seen} == {"pre_turn"}), (msg, seen)
+    seen.clear()
+    asyncio.run(srv._hook_recall("dove eravamo rimasti?", "s-first", profile=True, around="resumed"))
+    assert seen[0][1]["profile"] is True, "a short first message still gets the state"
+
+
 def test_a_fact_only_cited_is_not_excluded_from_the_session(tmp_path):
     """50 of 62 real sessions hid facts whose id a handoff merely cited (187 facts, 2026-12-15)."""
     from gray_matter import memhook as mh
