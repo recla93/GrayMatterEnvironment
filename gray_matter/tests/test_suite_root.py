@@ -30,31 +30,33 @@ def base(tmp_path, monkeypatch):
 
 
 def _suite(base):
-    """The default suite on a clean machine: %USERPROFILE% on Windows (option A,
-    2026-11-23), the per-OS base elsewhere."""
+    """The default suite on a clean machine: %LOCALAPPDATA%\\Programs on Windows
+    (2026-12-19), the per-OS base elsewhere."""
     import os
-    return (base / "home" if os.name == "nt" else base) / "GrayMatterEnvironment"
+    return (base / "Programs" if os.name == "nt" else base) / "GrayMatterEnvironment"
 
 
-def test_windows_default_is_the_home_and_an_old_suite_is_kept(base):
-    """Option A: AppData is redirected by MSIX clients, so the default leaves
-    it; an existing suite under %LOCALAPPDATA% keeps winning until the new place
-    exists, so moving the default cannot lose a memory."""
+def test_windows_default_is_programs_and_a_former_suite_is_kept(base):
+    """%LOCALAPPDATA%\\Programs is the documented place of a per-user program; a
+    suite in a former default place keeps winning until the new one exists, so
+    moving the default cannot lose a memory. The three tools must agree."""
     import os
     if os.name != "nt":
         pytest.skip("Windows rule")
     paths, gme = _reload()
-    home_suite, old_suite = base / "home" / "GrayMatterEnvironment", base / "GrayMatterEnvironment"
-    assert paths._user_base() == home_suite                         # clean machine
-    old_suite.mkdir()
-    assert paths._user_base() == old_suite                          # only the old one
-    assert gme.gme_root() == old_suite / "registry"
-    home_suite.mkdir()
-    assert paths._user_base() == home_suite                         # both: the new one
     neuron_config = pytest.importorskip("neuron.config")
-    assert neuron_config.default_suite() == str(home_suite)
     neurag_paths = pytest.importorskip("neurag.paths")
-    assert neurag_paths.default_suite() == home_suite
+
+    def all_say(suite):
+        assert paths._user_base() == suite
+        assert gme.gme_root() == suite / "registry"
+        assert neuron_config.default_suite() == str(suite)
+        assert neurag_paths.default_suite() == suite
+    new = _suite(base)
+    all_say(new)                                                    # clean machine
+    for suite in (base / "GrayMatterEnvironment", base / "home" / "GrayMatterEnvironment", new):
+        suite.mkdir(parents=True)                                   # each wins over those before it
+        all_say(suite)
 
 
 def _reload():

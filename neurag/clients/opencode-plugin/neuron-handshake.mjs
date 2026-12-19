@@ -35,8 +35,8 @@ const PRIORITY = ["gray-matter", "neuron", "neurag"];
 function gmeRoots() {
   // Mirror of gray_matter.gme.gme_root() -- never imported, just mirrored.
   // Node has no venv to ask, so every place a suite can live is read: GM_HOME,
-  // the per-OS base, and ~/GrayMatterEnvironment (a suite outside AppData,
-  // where an MSIX client cannot redirect it). Each root: registry/ first, then
+  // Programs (the Windows default since 2026-12-19), and the two former places,
+  // the home and the per-OS base. Each root: registry/ first, then
   // the flat pre-suite layout. Reading only the flat one is why this plugin
   // never fired once the registry moved into registry/.
   let base =
@@ -46,6 +46,7 @@ function gmeRoots() {
   if (!base) base = os.homedir();
   const suites = [
     process.env.GM_HOME,
+    process.platform === "win32" && path.join(base, "Programs", "GrayMatterEnvironment"),
     path.join(os.homedir(), "GrayMatterEnvironment"),
     path.join(base, "GrayMatterEnvironment"),
   ].filter(Boolean);

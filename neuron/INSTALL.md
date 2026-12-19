@@ -55,8 +55,8 @@ What the unified installer does, in order:
    - **Full suite** (default) — GM + Neuron (NeuRAG is paused: `GM_WITH_NEURAG=1` adds it)
    - **Solo Neuron** — standalone, registers directly in clients
    - **Details** — shows what you lose without GM, then asks again
-3. Creates ONE shared venv (`%LOCALAPPDATA%\gray-matter\.venv` /
-   `~/.local/share/gray-matter/.venv`).
+3. Creates ONE shared venv (`%LOCALAPPDATA%\Programs\GrayMatterEnvironment\graymatter\.venv` /
+   `~/.local/share/GrayMatterEnvironment/graymatter/.venv`).
 4. Installs Gray Matter + every tool found next to it (this repo via
    `GM_PEER_DIR`; Neuron/NeuRAG siblings in a full-suite checkout). `pyturso`
    comes from the **pre-built wheels** in `vendor/` via `--find-links` — no
@@ -208,7 +208,7 @@ The launch command is just your venv's Python running `-m neuron`.
 {
   "mcpServers": {
     "neuron": {
-      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\neuron\\.venv\\Scripts\\python.exe",
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\GrayMatterEnvironment\\neuron\\.venv\\Scripts\\python.exe",
       "args": ["-m", "neuron"]
     }
   }
@@ -303,9 +303,9 @@ cache), `-All` (= all three), `-DryRun`, `-Yes` (no prompts). The slug is `neuro
 install pass `-Slug neuron5`.
 
 **Everything an install can leave behind** (so you can remove it all yourself if you
-prefer): install dir + venv `%LOCALAPPDATA%\Programs\neuron`; **memory store
-`%LOCALAPPDATA%\neuron\graphs`** (separate from the install so reinstalls don't wipe
-it — the classic thing manual uninstalls miss); repo `graphs\*.db`; `.env` (Turso
+prefer): the suite folder, `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`, with the
+venvs and, in `neuron\graphs`, the **memory store** (reinstalls don't wipe it); older
+installs used `%LOCALAPPDATA%\Programs\neuron` and `%LOCALAPPDATA%\neuron\graphs`; repo `graphs\*.db`; `.env` (Turso
 token + API keys, in cleartext); the **fastembed/HuggingFace model cache** (about 370 MB
 with the default model,
 under `%LOCALAPPDATA%\Temp\fastembed_cache` and `~\.cache\huggingface`); the Start-Menu

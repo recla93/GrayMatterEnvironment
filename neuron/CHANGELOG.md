@@ -1,6 +1,15 @@
 # Changelog — Neuron
 
 ## Unreleased
+- A standalone install registers in the clients again: it carries the Gray Matter package for the GUI
+  and took it for a running gateway, so it refused to register.
+- Windows: `.\install.ps1 --no-gm` installs the tool alone, as documented; without `-EmbedModel`
+  beside it, the flag was taken for the model name and the whole suite was installed.
+- **On Windows a new install goes to `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`**, the
+  documented place of a program installed for one user. A suite already in `%USERPROFILE%` or
+  `%LOCALAPPDATA%` stays where it is and is still found.
+- The Windows installer checks on the disk that the suite folder did not land in the private copy
+  of an MSIX app (Claude Desktop), repairs it when it can, and stops before installing otherwise.
 - **The recall has weights tuned for Granite**, no longer mpnet's carried to its scale: the
   message's own wording counts more, a named concept less, and a fact may trail the best one by
   more. It finds more of the facts a message needs, and shows about 10% more facts.

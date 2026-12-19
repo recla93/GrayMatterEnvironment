@@ -65,22 +65,23 @@ restart the client: the workers keep the old code in memory until they restart.
 
 ### Reinstalling the live suite from a terminal
 
-Since option A (2026-11-23) the default suite is
-`%USERPROFILE%\GrayMatterEnvironment`, outside AppData: no `GM_HOME` is needed,
-and the installer runs from inside Claude Desktop too. What still matters:
+Since 2026-12-19 the default suite is `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`:
+no `GM_HOME` is needed, and the installer runs from inside Claude Desktop too. What
+still matters:
 
-- **An old suite under `%LOCALAPPDATA%\GrayMatterEnvironment`** is used while
-  `%USERPROFILE%\GrayMatterEnvironment` does not exist (a venv cannot move).
-  Claude Desktop is an MSIX app: whatever it launches sees `%LOCALAPPDATA%`
-  redirected into `Packages\Claude_...\LocalCache`, so with such a suite the
-  installer refuses to run from there; start it outside the container with
-  `Win32_Process Create`, or move the suite to the home.
+- **A suite in a former default place** (`%USERPROFILE%`, then `%LOCALAPPDATA%`) is used
+  while the new place does not exist (a venv cannot move).
+- **Claude Desktop is an MSIX app.** A new folder made directly in `%LOCALAPPDATA%` by
+  anything it launches lands in `Packages\Claude_...\LocalCache`, where nobody else sees
+  it. A folder inside `Programs`, or one that really exists, is written for real (probed
+  2026-12-19). The installer checks the suite folder on the disk, has a process outside
+  the app make it when it was diverted, and stops if that did not help.
 - **`GM_YES=1`**, so nothing waits on a prompt nobody can answer.
 - **No `-EmbedModel`** on a reinstall: without it the installer keeps the model
   the memory was built with; an explicit one wins and switches the vector space.
 
 ```powershell
-$suite = "<suite folder>"     # e.g. $env:USERPROFILE\GrayMatterEnvironment
+$suite = "<suite folder>"     # new installs: $env:LOCALAPPDATA\Programs\GrayMatterEnvironment
 $repo  = "<this repo>"
 $log   = "$suite\install-$(Get-Date -Format yyyy-MM-dd).log"
 $cmd   = "powershell -NoProfile -ExecutionPolicy Bypass -Command `"" +
@@ -101,9 +102,10 @@ Before installing, copy the graphs; after, check against the copy. Run both with
 the suite's python from outside the repo (`-I`), so the installed code is what runs:
 
 ```powershell
-& "$env:USERPROFILE\GrayMatterEnvironment\graymatter\.venv\Scripts\python.exe" -I tools\integrity.py snapshot
+$suite = "<suite folder>"
+& "$suite\graymatter\.venv\Scripts\python.exe" -I tools\integrity.py snapshot
 # ... install, stop the workers ...
-& "$env:USERPROFILE\GrayMatterEnvironment\graymatter\.venv\Scripts\python.exe" -I tools\integrity.py check
+& "$suite\graymatter\.venv\Scripts\python.exe" -I tools\integrity.py check
 ```
 
 `check` is read-only on the live suite. It fails on: an installed file that

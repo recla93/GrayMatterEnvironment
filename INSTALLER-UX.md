@@ -66,10 +66,10 @@ macOS / Linux  $XDG_DATA_HOME, else ~/.local/share
 ```
 
 Under it, **one suite root**: `<base>/GrayMatterEnvironment/`. Except on
-Windows since option A (2026-11-23): the suite root is
-`%USERPROFILE%\GrayMatterEnvironment`, outside the AppData an MSIX client
-redirects; an existing suite under `%LOCALAPPDATA%` keeps winning while the
-new place does not exist (`default_suite()` in `gray_matter/paths.py`,
+Windows since 2026-12-19: the suite root is `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`,
+the documented place of a per-user program; a suite in a former default place
+(`%USERPROFILE%`, option A of 2026-11-23, then `%LOCALAPPDATA%`) keeps winning while
+the new place does not exist (`default_suite()` in `gray_matter/paths.py`,
 `neuron/config.py`, `neurag/paths.py`, the hooks and the three `install.ps1`).
 The per-OS base above still locates the pre-suite (flat) layouts.
 

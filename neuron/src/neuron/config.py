@@ -68,15 +68,17 @@ def _os_base() -> str:
 
 
 def default_suite() -> str:
-    """Windows: %USERPROFILE%\\GrayMatterEnvironment, an existing suite under
-    %LOCALAPPDATA% kept while the new place does not exist (option A,
-    2026-11-23: AppData is redirected by MSIX clients). Elsewhere unchanged.
+    """Windows: %LOCALAPPDATA%\\Programs\\GrayMatterEnvironment, the documented place
+    of a per-user program (2026-12-19); a suite in a former place (%USERPROFILE%,
+    then %LOCALAPPDATA%) kept while that does not exist. Elsewhere unchanged.
     Keep-in-sync with gray_matter/paths.py:default_suite()."""
     old = os.path.join(_os_base(), SUITE_DIR)
     if os.name != "nt":
         return old
-    new = os.path.join(os.path.expanduser("~"), SUITE_DIR)
-    return old if (not os.path.isdir(new) and os.path.isdir(old)) else new
+    home = os.path.expanduser("~")
+    local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+    new = os.path.join(local, "Programs", SUITE_DIR)
+    return next((d for d in (new, os.path.join(home, SUITE_DIR), old) if os.path.isdir(d)), new)
 
 
 def venv_suite() -> "str | None":

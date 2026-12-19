@@ -32,7 +32,9 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SUITE = Path(os.environ.get("GM_SUITE") or Path.home() / "GrayMatterEnvironment")
+SUITE = Path(os.environ.get("GM_SUITE") or next((d for d in (
+    Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Programs" / "GrayMatterEnvironment",) if d.is_dir()),
+    Path.home() / "GrayMatterEnvironment"))
 VENV = SUITE / "graymatter" / ".venv"
 PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 GRAPHS = Path(os.environ.get("NS_GRAPHS_DIR") or SUITE / "neuron" / "graphs")

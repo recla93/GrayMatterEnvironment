@@ -29,6 +29,9 @@ if ($env:GM_WITH_NEURAG -ne "1") {
 
 # 0) Parse flags. Default: install with GM (gateway mode). --no-gm = standalone.
 $WantGm = $true; $Mode = "gateway"
+# PowerShell binds a lone `--no-gm` to the first positional parameter: it became the
+# model's name and the whole suite was installed (2026-12-19). Hand it back to $args.
+if ($EmbedModel -like "-*") { $args = @($EmbedModel) + $args; $EmbedModel = "" }
 foreach ($a in $args) {
     if ($a -eq "--no-gm") { $WantGm = $false; $Mode = "standalone" }
     if ($a -eq "-f" -or $a -eq "--force") { $Force = $true }
@@ -105,15 +108,52 @@ function Test-CanPrompt {
 function Read-Answer([string]$Prompt) {
     try { return (Read-Host $Prompt) } catch { return "" }
 }
-# Option A (2026-11-23): the suite lives in %USERPROFILE%, outside AppData (MSIX
-# clients redirect AppData). An existing suite under %LOCALAPPDATA% is kept
-# while the new place does not exist. Same rule as gray_matter/install.ps1.
+# Keep the three copies of these two functions equal (test_installer_parity.py).
+# The documented place of a per-user program on Windows (2026-12-19). A suite in
+# a former default place is kept while this one does not exist: a venv cannot
+# move. Same rule as gray_matter/paths.py:default_suite().
 function Get-DefaultSuite {
     $la = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE "AppData\Local" }
-    $old = Join-Path $la "GrayMatterEnvironment"
-    $new = Join-Path $env:USERPROFILE "GrayMatterEnvironment"
-    if (-not (Test-Path $new) -and (Test-Path $old)) { return $old }
+    $new = Join-Path $la "Programs\GrayMatterEnvironment"
+    foreach ($d in @($new, "$env:USERPROFILE\GrayMatterEnvironment", "$la\GrayMatterEnvironment")) {
+        if (Test-Path $d -PathType Container) { return $d }
+    }
     return $new
+}
+
+# An MSIX app (Claude Desktop and what it launches) diverts some new folders of
+# AppData into its private LocalCache: the other clients never see them and
+# uninstalling the app deletes them. Ask the disk, not a rule: make the folder,
+# write a file, look for it in LocalCache. Diverted: undo, and let a process
+# outside the app make the folder; writes into a folder that really exists reach
+# the disk (probed 2026-12-19). Still diverted: stop before installing anything.
+function Initialize-SuiteFolder([string]$Dir) {
+    $la = $env:LOCALAPPDATA
+    if (-not $la -or -not $Dir.StartsWith($la + "\", [StringComparison]::OrdinalIgnoreCase)) { return }
+    $rel = $Dir.Substring($la.Length + 1)
+    $probe = "gm-msix-probe-$PID.tmp"
+    $diverted = {
+        New-Item -ItemType Directory $Dir -Force | Out-Null
+        New-Item -ItemType File (Join-Path $Dir $probe) -Force | Out-Null
+        $box = Get-ChildItem (Join-Path $la "Packages") -Directory -ErrorAction SilentlyContinue |
+               Where-Object { Test-Path (Join-Path $_.FullName "LocalCache\Local\$rel\$probe") } | Select-Object -First 1
+        Remove-Item (Join-Path $Dir $probe) -Force -ErrorAction SilentlyContinue
+        $box
+    }
+    $existed = Test-Path $Dir
+    $box = & $diverted
+    if ($box -and -not $existed) {
+        Remove-Item $Dir -Force -ErrorAction SilentlyContinue     # no -Recurse: it is empty, or it is not ours
+        $cmd = "cmd.exe /d /c mkdir `"$Dir`""
+        $made = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } -ErrorAction SilentlyContinue
+        if ($made -and $made.ProcessId) { Wait-Process -Id $made.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+        $box = & $diverted
+    }
+    if ($box) {
+        throw ("This installer is running inside an app container ($($box.Name)) and the suite folder " +
+               "($Dir) would land in the app's private LocalCache, invisible to other clients and " +
+               "deleted with the app. Run the installer from a normal PowerShell window.")
+    }
 }
 $Ask = ((Test-CanPrompt) -and -not $Force -and ($env:GM_YES -ne "1") -and ($args -notcontains "-Yes"))
 
@@ -370,7 +410,7 @@ function Install-Standalone {
     # UNICA della suite, cosi' aggiungere Gray Matter dopo non richiede traslochi.
     $RBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE "AppData\Local" }
     $Home_ = if ($env:NEURAG_HOME) { $env:NEURAG_HOME }
-             else { Join-Path (Get-DefaultSuite) "neurag" }
+             else { $s = Get-DefaultSuite; Initialize-SuiteFolder $s; Join-Path $s "neurag" }
     $RLegacy = Join-Path $RBase "neurag"
     if ((Test-Path (Join-Path $RLegacy ".venv")) -and -not (Test-Path (Join-Path $Home_ ".venv"))) {
         $Home_ = $RLegacy

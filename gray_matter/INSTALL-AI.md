@@ -39,8 +39,8 @@ Changing it later means re-embedding the whole store, so ask.
 
 **Question 3 — only if a previous install exists.** Look for the venv
 `<suite>/graymatter/.venv`, where `<suite>` is `GM_HOME` if set, else on
-Windows `%USERPROFILE%\GrayMatterEnvironment` (or an older
-`%LOCALAPPDATA%\GrayMatterEnvironment`), on Linux/macOS
+Windows `%LOCALAPPDATA%\Programs\GrayMatterEnvironment` (or a former place:
+`%USERPROFILE%\GrayMatterEnvironment`, `%LOCALAPPDATA%\GrayMatterEnvironment`), on Linux/macOS
 `$XDG_DATA_HOME/GrayMatterEnvironment` or `~/.local/share/GrayMatterEnvironment`.
 If it exists, ask:
 
@@ -79,10 +79,10 @@ model): run it in the background and wait for `INSTALL COMPLETE`.
 
 ### Windows: when you run inside Claude Desktop or another MSIX app
 
-The default suite is in `%USERPROFILE%`, outside AppData, so the installer
-runs from inside Claude Desktop as it is. It refuses only when the suite it
-finds is an older one under `%LOCALAPPDATA%`: writes to AppData inside an MSIX
-app land in a private copy the other apps never see. If it stops with that
+The installer runs from inside Claude Desktop as it is. An MSIX app may divert a
+new AppData folder into a private copy the other apps never see, so the installer
+checks where the suite folder really landed, and repairs it when it can. It stops,
+before installing anything, only when the folder stays private. If it stops with that
 message, do not set `GM_HOME` just for this run: the installer does not make it
 persistent, so code and data would end up in two different roots. Launch the
 installer outside the container, as a normal process:

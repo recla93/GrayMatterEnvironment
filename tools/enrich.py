@@ -48,8 +48,13 @@ FACTS:
 """
 
 
+SUITE = Path(os.environ.get("GM_SUITE") or next((d for d in (
+    Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Programs" / "GrayMatterEnvironment",) if d.is_dir()),
+    Path.home() / "GrayMatterEnvironment"))
+
+
 def graphs_db(context: str) -> Path:
-    base = Path(os.environ.get("NS_GRAPHS_DIR") or Path.home() / "GrayMatterEnvironment/neuron/graphs")
+    base = Path(os.environ.get("NS_GRAPHS_DIR") or SUITE / "neuron/graphs")
     return base / f"graph_{context}.db"
 
 
@@ -113,7 +118,7 @@ def apply(a) -> int:
     db = sqlite3.connect(graphs_db(d["context"]).resolve().as_uri() + "?mode=ro", uri=True)
     code = ("import json,sys; from gray_matter.cli import _send_ipc; "
             "print(json.dumps(_send_ipc(json.loads(sys.stdin.read()), 120.0)))")
-    py = Path.home() / "GrayMatterEnvironment/graymatter/.venv/Scripts/python.exe"
+    py = SUITE / "graymatter/.venv/Scripts/python.exe"
     facts = []
     for fid, g in d["gists"].items():
         row = db.execute("SELECT kind, text, gist, status FROM facts WHERE context=? AND id=?", (d["context"], fid)).fetchone()

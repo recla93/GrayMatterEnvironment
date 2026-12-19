@@ -49,7 +49,7 @@
 
 | Variable | Default | Where read | Purpose |
 |---|---|---|---|
-| `GM_HOME` | `%USERPROFILE%\GrayMatterEnvironment` (Windows; an existing suite under `%LOCALAPPDATA%` is kept), `~/.local/share/GrayMatterEnvironment` (Linux/macOS) | `paths.py` | The **suite** folder. Gray Matter's own data is in its `graymatter/` (see [Data](DATA.md)) |
+| `GM_HOME` | `%LOCALAPPDATA%\Programs\GrayMatterEnvironment` (Windows; a suite in a former place, `%USERPROFILE%` or `%LOCALAPPDATA%`, is kept), `~/.local/share/GrayMatterEnvironment` (Linux/macOS) | `paths.py` | The **suite** folder. Gray Matter's own data is in its `graymatter/` (see [Data](DATA.md)) |
 | `GM_INSTANCE` | (unset) | `ipcauth.py` | Windows: names a second daemon of the same user (its own IPC pipe). Set by `tools/isolated.py`; leave unset otherwise |
 | `GM_NO_UPDATE_CHECK` | (unset) | session-start hook | `"1"` stops the daily update notice: once a day the first session sends one anonymous GET to this repo's public GitHub releases and names the installed tools that are behind, with their release page. Never downloads or installs |
 | `GM_SEEN_WINDOW` | `300000` | `memhook.py` | Tokens of context after which a fact the model has already seen in the session may be recalled again, in its short form (Claude Code) |
@@ -115,9 +115,9 @@ The cross-encoder rerank stage was removed in 2026-07: measured on the benchmark
 
 ## Data paths
 
-Everything lives under one suite folder: `%USERPROFILE%\GrayMatterEnvironment\` on
-Windows (outside AppData, which MSIX apps such as Claude Desktop redirect; an
-existing suite under `%LOCALAPPDATA%` is kept), `~/.local/share/GrayMatterEnvironment/`
+Everything lives under one suite folder: `%LOCALAPPDATA%\Programs\GrayMatterEnvironment\` on
+Windows, the documented place of a program installed for one user (a suite in a former
+place, `%USERPROFILE%` or `%LOCALAPPDATA%`, is kept), `~/.local/share/GrayMatterEnvironment/`
 on Linux and macOS (`$XDG_DATA_HOME` if set).
 
 | What | Where | Override |

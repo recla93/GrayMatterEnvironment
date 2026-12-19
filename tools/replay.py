@@ -39,7 +39,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 HOME = Path.home()
-SUITE = Path(os.environ.get("GM_SUITE") or HOME / "GrayMatterEnvironment")
+SUITE = Path(os.environ.get("GM_SUITE") or next((d for d in (
+    Path(os.environ.get("LOCALAPPDATA") or HOME) / "Programs" / "GrayMatterEnvironment",) if d.is_dir()),
+    HOME / "GrayMatterEnvironment"))
 CLEAN = {k: v for k, v in os.environ.items()
          if k not in ("GM_HOME", "NS_GRAPHS_DIR", "NEURAG_HOME", "GM_PORT", "GM_INSTANCE")}
 # The workers run with NEURON_NO_DOTENV, so they took the default embedder: on graphs

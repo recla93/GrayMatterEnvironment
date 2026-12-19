@@ -57,15 +57,17 @@ def test_linux_is_untouched(home, monkeypatch):
     assert gme.gme_root() == home / ".local" / "share" / "GrayMatterEnvironment" / "registry"
 
 
-def test_windows_uses_the_home_unless_an_old_suite_exists(home, monkeypatch):
-    """Option A (2026-11-23): %USERPROFILE%\\GrayMatterEnvironment, out of the
-    MSIX redirect of AppData; an existing suite under %LOCALAPPDATA% is kept."""
+def test_windows_uses_programs_unless_a_former_suite_exists(home, monkeypatch):
+    """The documented place of a per-user program (2026-12-19); a suite in a
+    former default place is kept, the home before %LOCALAPPDATA%."""
     monkeypatch.setattr(gme.sys, "platform", "win32")
     monkeypatch.setenv("USERPROFILE", str(home))
-    assert gme.gme_root() == home / "GrayMatterEnvironment" / "registry"
-    old = home / "AppData" / "Local" / "GrayMatterEnvironment"
-    old.mkdir(parents=True)
-    assert gme.gme_root() == old / "registry"
+    local = home / "AppData" / "Local"
+    new = local / "Programs" / "GrayMatterEnvironment"
+    assert gme.gme_root() == new / "registry"
+    for suite in (local / "GrayMatterEnvironment", home / "GrayMatterEnvironment", new):
+        suite.mkdir(parents=True)                       # each one wins over those before it
+        assert gme.gme_root() == suite / "registry"
 
 
 @pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])

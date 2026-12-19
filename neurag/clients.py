@@ -697,7 +697,8 @@ def default_server_python() -> str:
         bases.append(os.path.join(home, ".venv"))
     if os.name == "nt":
         la = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        bases += [os.path.join(os.path.expanduser("~"), "GrayMatterEnvironment", "neurag", ".venv"),
+        bases += [os.path.join(la, "Programs", "GrayMatterEnvironment", "neurag", ".venv"),
+                  os.path.join(os.path.expanduser("~"), "GrayMatterEnvironment", "neurag", ".venv"),
                   os.path.join(la, "GrayMatterEnvironment", "neurag", ".venv"),
                   os.path.join(la, "neurag", ".venv"),
                   os.path.join(la, "gray-matter", ".venv")]
@@ -723,9 +724,15 @@ def gm_still_manages(tool: str) -> bool:
     """True se Gray Matter è presente e gestisce ANCORA `tool` (non l'ha rilasciato
     in `unmanaged`). Import guardato: senza GM (standalone puro) → False e la
     registrazione diretta procede liberamente. `tool` = 'neuron' | 'neurag'.
-    keep-in-sync con neuron/clients.py."""
+    keep-in-sync con neuron/clients.py.
+
+    Importable is not installed: a standalone venv carries the gray_matter wheel
+    for its GUI, so every clean standalone install was refused (2026-12-19). The
+    gateway's manifest says it is there, as in executor.detect_state()."""
     try:
-        from gray_matter import settings as _gm
+        from gray_matter import paths as _gp, settings as _gm
+        if not _gp.manifest_path().is_file():
+            return False
         unmanaged = str(_gm.load().get("unmanaged", ""))
     except Exception:  # noqa: BLE001 — GM assente o config illeggibile = standalone
         return False

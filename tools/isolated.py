@@ -27,7 +27,9 @@ import time
 from pathlib import Path
 
 HOME = Path.home()
-SUITE = Path(os.environ.get("GM_SUITE") or HOME / "GrayMatterEnvironment")
+SUITE = Path(os.environ.get("GM_SUITE") or next((d for d in (
+    Path(os.environ.get("LOCALAPPDATA") or HOME) / "Programs" / "GrayMatterEnvironment",) if d.is_dir()),
+    HOME / "GrayMatterEnvironment"))
 PY = SUITE / "graymatter" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 ROOT = Path(os.environ.get("GM_ISOLATED_DIR") or HOME / "GrayMatterEnvironment-isolated")
 PORT = int(os.environ.get("GM_ISOLATED_PORT") or 9890)

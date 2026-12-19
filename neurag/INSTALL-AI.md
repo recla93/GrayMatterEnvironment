@@ -51,8 +51,9 @@ in both cases. Never offer a wipe.
 | 1 | `$env:GM_YES="1"; $env:GM_NO_NEURON="1"; .\install.ps1` | `GM_YES=1 GM_NO_NEURON=1 sh install.sh` |
 | 2 | `$env:GM_YES="1"; .\install.ps1 --no-gm` | `GM_YES=1 sh install.sh --no-gm` |
 
-Inside Claude Desktop or another MSIX app on Windows, the installer refuses to
-run: see the MSIX section of the Gray Matter `INSTALL-AI.md`.
+Inside Claude Desktop or another MSIX app on Windows, the installer checks that the
+suite folder is not the app's private copy, and stops if it is: see the MSIX section
+of the Gray Matter `INSTALL-AI.md`.
 
 ## 3. Verify
 

@@ -1,6 +1,15 @@
 # Changelog — NeuRAG
 
 ## Unreleased
+- A standalone install registers in the clients again: it carries the Gray Matter package for the GUI
+  and took it for a running gateway, so it refused to register.
+- Windows: `.\install.ps1 --no-gm` installs the tool alone, as documented; without `-EmbedModel`
+  beside it, the flag was taken for the model name and the whole suite was installed.
+- **On Windows a new install goes to `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`**, the
+  documented place of a program installed for one user. A suite already in `%USERPROFILE%` or
+  `%LOCALAPPDATA%` stays where it is and is still found.
+- The Windows installer checks on the disk that the suite folder did not land in the private copy
+  of an MSIX app (Claude Desktop), repairs it when it can, and stops before installing otherwise.
 - The installer no longer asks for the embedding model: mpnet left the menu, the multilingual
   MiniLM is the only choice (`-EmbedModel` / `--embed-model` still take any other).
 - Windows: a reinstall keeps the saved embedding model; it reset it to the default.

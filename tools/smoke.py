@@ -34,7 +34,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 HOME = Path.home()
-SUITE = Path(os.environ.get("GM_SUITE") or HOME / "GrayMatterEnvironment")
+SUITE = Path(os.environ.get("GM_SUITE") or next((d for d in (
+    Path(os.environ.get("LOCALAPPDATA") or HOME) / "Programs" / "GrayMatterEnvironment",) if d.is_dir()),
+    HOME / "GrayMatterEnvironment"))
 PY = SUITE / "graymatter" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 RUN = uuid.uuid4().hex[:8]
 results: list = []
@@ -384,9 +386,9 @@ def _():
                 bad.append(f"{cfg.name}: dead {exe}")
     if bad:
         return "FAIL", "; ".join(bad)
-    stale = Path(os.environ.get("LOCALAPPDATA", "")) / "GrayMatterEnvironment"
-    if stale.is_dir() and stale.resolve() != SUITE.resolve():
-        return "WARN", f"an old suite is still in {stale} (live: {SUITE})"
+    for stale in (HOME / "GrayMatterEnvironment", Path(os.environ.get("LOCALAPPDATA", "")) / "GrayMatterEnvironment"):
+        if stale.is_dir() and stale.resolve() != SUITE.resolve():
+            return "WARN", f"an old suite is still in {stale} (live: {SUITE})"
     return "PASS", ", ".join(f"{k} {v}" for k, v in got.items())
 
 

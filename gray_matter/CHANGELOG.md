@@ -1,6 +1,11 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **On Windows a new install goes to `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`**, the
+  documented place of a program installed for one user. A suite already in `%USERPROFILE%` or
+  `%LOCALAPPDATA%` stays where it is and is still found.
+- The Windows installer checks on the disk that the suite folder did not land in the private copy
+  of an MSIX app (Claude Desktop), repairs it when it can, and stops before installing otherwise.
 - The installers offer two embedding models, Granite R2 (default) and MiniLM: mpnet left the menu.
   A memory built with it keeps it.
 - **The recall hides what the model still has in front of it, and only that.** The hook

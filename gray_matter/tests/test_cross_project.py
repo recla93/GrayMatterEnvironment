@@ -170,6 +170,26 @@ class TestStandaloneRegistration:
 class TestGmStillManages:
     """neurag.clients.gm_still_manages checks gray_matter.settings."""
 
+    @pytest.fixture(autouse=True)
+    def _gateway_installed(self, monkeypatch, tmp_path):
+        """The gateway's manifest: what tells an installed GM from its wheel."""
+        from gray_matter import paths
+        self.manifest = tmp_path / "manifest.json"
+        self.manifest.write_text("{}", encoding="utf-8")
+        monkeypatch.setattr(paths, "manifest_path", lambda: self.manifest)
+
+    @pytest.mark.parametrize("module", ["neuron.clients", "neurag.clients"])
+    def test_the_package_alone_is_not_a_gateway(self, monkeypatch, module):
+        """A standalone venv carries the gray_matter wheel for the GUI: on a clean
+        machine the direct registration was refused, so the install failed."""
+        import gray_matter.settings as gm_settings
+        clients = pytest.importorskip(module)
+        monkeypatch.setattr(gm_settings, "load", lambda: {"unmanaged": ""})
+        tool = module.split(".")[0]
+        assert clients.gm_still_manages(tool) is True
+        self.manifest.unlink()
+        assert clients.gm_still_manages(tool) is False
+
     def test_returns_true_when_no_unmanaged(self, monkeypatch):
         """If no tools are unmanaged, gm_still_manages returns True."""
         from neurag.clients import gm_still_manages

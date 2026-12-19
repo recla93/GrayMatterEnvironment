@@ -20,6 +20,8 @@ so "it differs" is always either a failure or a documented decision.
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -575,3 +577,40 @@ def test_only_a_healthy_venv_is_inherited():
     i = src.index("foreach ($old in")
     assert "Test-VenvUsable $old" in src[i:i + 300], \
         "il fallback sceglie ancora su Test-Path invece che sulla salute"
+
+
+def _ps1_function(tool: str, name: str) -> str:
+    m = re.search(rf"^function {name}\b.*?^}}", _read(tool, ".ps1").replace("\r\n", "\n"), re.S | re.M)
+    assert m, f"{tool}/install.ps1: {name} is missing"
+    return m.group(0)
+
+
+@pytest.mark.parametrize("name", ["Get-DefaultSuite", "Initialize-SuiteFolder"])
+def test_the_installers_share_the_suite_folder_rule(name):
+    """Three files, one rule: a copy that drifts installs a tool in another
+    folder, or without the check that the folder is not an MSIX app's copy."""
+    bodies = {t: _ps1_function(t, name) for t in PRESENT}
+    assert len(set(bodies.values())) == 1, f"{name} differs among {sorted(bodies)}"
+
+
+def test_the_suite_folder_is_checked_before_anything_is_installed():
+    for tool in PRESENT:
+        src = _read(tool, ".ps1")
+        call = re.search(r"^.*(?<!function )Initialize-SuiteFolder \$(?!Dir).*$", src, re.M)
+        assert call, f"{tool}/install.ps1 never checks the suite folder"
+        assert call.start() < src.rindex("pip install"), tool
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell binding")
+@pytest.mark.parametrize("flags", ["--no-gm", "--no-gm -EmbedModel m", "--force --no-gm"])
+def test_no_gm_is_a_flag_and_not_the_model_name(tmp_path, flags):
+    """A lone --no-gm was bound to -EmbedModel and installed the whole suite."""
+    for tool in (t for t in PRESENT if t != "gray_matter"):
+        src = _read(tool, ".ps1").replace("\r\n", "\n")
+        param = re.search(r"^param\(.*?\)$", src, re.S | re.M).group(0)
+        parse = src[src.index("$WantGm = $true"):src.index("# Args da inoltrare")]
+        f = tmp_path / f"{tool}.ps1"
+        f.write_text(param + "\n" + parse + '\n"$Mode|$EmbedModel"', encoding="utf-8-sig")
+        out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", f"& '{f}' {flags}"],
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+        assert out == "standalone|" + ("m" if "EmbedModel" in flags else ""), f"{tool}: {out}"

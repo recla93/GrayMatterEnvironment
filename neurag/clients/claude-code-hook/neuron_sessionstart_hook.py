@@ -118,13 +118,15 @@ def _os_base() -> Path:
 
 def _default_suite() -> Path:
     """Mirror of gray_matter/paths.py:default_suite(): on Windows the suite is
-    %USERPROFILE%\\GrayMatterEnvironment, an existing one under %LOCALAPPDATA%
-    kept while the new place does not exist."""
+    %LOCALAPPDATA%\\Programs\\GrayMatterEnvironment, one in a former place
+    (%USERPROFILE%, then %LOCALAPPDATA%) kept while that does not exist."""
     old = _os_base() / "GrayMatterEnvironment"
     if sys.platform != "win32":
         return old
-    new = Path(os.path.expanduser("~")) / "GrayMatterEnvironment"
-    return old if (not new.is_dir() and old.is_dir()) else new
+    home = Path(os.path.expanduser("~"))
+    local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    new = local / "Programs" / "GrayMatterEnvironment"
+    return next((d for d in (new, home / "GrayMatterEnvironment", old) if d.is_dir()), new)
 
 
 def _venv_suite():

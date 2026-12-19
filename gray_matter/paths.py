@@ -5,8 +5,8 @@ that records exactly what was written — so uninstall removes exactly that, no
 guessing. Stdlib only. The env override GM_HOME roots everything under one dir
 (handy for tests and isolated installs).
 
-Layout (<base> = %USERPROFILE%\\GrayMatterEnvironment on Windows, an existing one
-under %LOCALAPPDATA% kept; $XDG_DATA_HOME|~/.local/share/GrayMatterEnvironment else):
+Layout (<base> = %LOCALAPPDATA%\\Programs\\GrayMatterEnvironment on Windows, a suite in
+a former place kept; $XDG_DATA_HOME|~/.local/share/GrayMatterEnvironment else):
     <base>/graymatter/        app/, config.json, logs/, manifest.json, pids.json, bridges.json
     <base>/<slug>/graphs      Neuron graph store (slug default 'neuron')
     <base>/neurag/knowledge.db NeuRAG knowledge base
@@ -64,19 +64,24 @@ def default_suite() -> Path:
     """Where a suite lives when nothing says otherwise (no GM_HOME, not run from
     the suite venv).
 
-    Windows: ``%USERPROFILE%\\GrayMatterEnvironment`` (option A, 2026-11-23).
-    Under %LOCALAPPDATA% an MSIX client (Claude Desktop and every process it
-    starts) redirects writes into its private LocalCache, deleted with the app;
-    so every install ran with GM_HOME by hand, which nothing makes persistent.
-    An EXISTING suite under %LOCALAPPDATA% keeps winning while the new place
-    does not exist: moving the default must not lose a memory.
+    Windows: ``%LOCALAPPDATA%\\Programs\\GrayMatterEnvironment``, the documented
+    place of a per-user program (2026-12-19). The two former defaults keep
+    winning while the new place does not exist, so moving the default cannot
+    lose a memory: ``%USERPROFILE%`` (option A, 2026-11-23), then
+    ``%LOCALAPPDATA%`` itself. That last one is where an MSIX client (Claude
+    Desktop and every process it starts) diverts a NEW folder into its private
+    LocalCache, deleted with the app; inside Programs, or in a folder that
+    really exists, its writes reach the disk (probed 2026-12-19). The installer
+    checks the folder it makes.
     Linux/macOS unchanged: ``$XDG_DATA_HOME|~/.local/share``.
     Keep-in-sync with neuron/config.py, neurag/paths.py and the hooks."""
     old = _os_base() / SUITE_DIR
     if os.name != "nt":
         return old
-    new = Path(os.path.expanduser("~")) / SUITE_DIR
-    return old if (not new.is_dir() and old.is_dir()) else new
+    home = Path(os.path.expanduser("~"))
+    local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    new = local / "Programs" / SUITE_DIR
+    return next((d for d in (new, home / SUITE_DIR, old) if d.is_dir()), new)
 
 
 def _user_base() -> Path:

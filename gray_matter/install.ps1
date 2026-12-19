@@ -330,35 +330,55 @@ $OsBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA }
 # Radice UNICA della suite. GM_HOME resta l'override e vale gia' la radice
 # suite, come in paths.py: sotto ci vanno graymatter/, registry/, neuron/,
 # neurag/ — una cartella sola da guardare, copiare o cancellare.
-# Option A (2026-11-23): the default suite is %USERPROFILE%\GrayMatterEnvironment,
-# outside AppData, where an MSIX client cannot redirect it; every install of the
-# live suite had to pass GM_HOME by hand, and nothing makes GM_HOME persistent.
-# An existing suite under %LOCALAPPDATA% is kept while the new place does not
-# exist (a venv cannot move). Same rule as gray_matter/paths.py:default_suite().
-$GmOld = Join-Path $OsBase "GrayMatterEnvironment"
-$GmNew = Join-Path $env:USERPROFILE "GrayMatterEnvironment"
-$GmBase = if ($env:GM_HOME) { $env:GM_HOME }
-          elseif ($env:USERPROFILE -and -not (Test-Path $GmNew) -and (Test-Path $GmOld)) { $GmOld }
-          elseif ($env:USERPROFILE) { $GmNew }
-          else { $GmOld }
-# Inside an MSIX app (Claude Desktop and what it launches) writes under AppData
-# land in Packages\<app>\LocalCache: other clients never see the suite and
-# uninstalling the app deletes the memory. Probe: a file written to AppData
-# shows up in some package's LocalCache only from inside a container.
-# Since option A the default suite is outside AppData: the probe runs only when
-# the chosen suite is still under it (an existing old suite, or GM_HOME there).
-if ($env:LOCALAPPDATA -and $GmBase.StartsWith($env:LOCALAPPDATA, [StringComparison]::OrdinalIgnoreCase)) {
+# Keep the three copies of these two functions equal (test_installer_parity.py).
+# The documented place of a per-user program on Windows (2026-12-19). A suite in
+# a former default place is kept while this one does not exist: a venv cannot
+# move. Same rule as gray_matter/paths.py:default_suite().
+function Get-DefaultSuite {
+    $la = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE "AppData\Local" }
+    $new = Join-Path $la "Programs\GrayMatterEnvironment"
+    foreach ($d in @($new, "$env:USERPROFILE\GrayMatterEnvironment", "$la\GrayMatterEnvironment")) {
+        if (Test-Path $d -PathType Container) { return $d }
+    }
+    return $new
+}
+
+# An MSIX app (Claude Desktop and what it launches) diverts some new folders of
+# AppData into its private LocalCache: the other clients never see them and
+# uninstalling the app deletes them. Ask the disk, not a rule: make the folder,
+# write a file, look for it in LocalCache. Diverted: undo, and let a process
+# outside the app make the folder; writes into a folder that really exists reach
+# the disk (probed 2026-12-19). Still diverted: stop before installing anything.
+function Initialize-SuiteFolder([string]$Dir) {
+    $la = $env:LOCALAPPDATA
+    if (-not $la -or -not $Dir.StartsWith($la + "\", [StringComparison]::OrdinalIgnoreCase)) { return }
+    $rel = $Dir.Substring($la.Length + 1)
     $probe = "gm-msix-probe-$PID.tmp"
-    New-Item -ItemType File (Join-Path $env:LOCALAPPDATA $probe) -Force | Out-Null
-    $box = Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages") -Directory -ErrorAction SilentlyContinue |
-           Where-Object { Test-Path (Join-Path $_.FullName "LocalCache\Local\$probe") } | Select-Object -First 1
-    Remove-Item (Join-Path $env:LOCALAPPDATA $probe) -Force -ErrorAction SilentlyContinue
+    $diverted = {
+        New-Item -ItemType Directory $Dir -Force | Out-Null
+        New-Item -ItemType File (Join-Path $Dir $probe) -Force | Out-Null
+        $box = Get-ChildItem (Join-Path $la "Packages") -Directory -ErrorAction SilentlyContinue |
+               Where-Object { Test-Path (Join-Path $_.FullName "LocalCache\Local\$rel\$probe") } | Select-Object -First 1
+        Remove-Item (Join-Path $Dir $probe) -Force -ErrorAction SilentlyContinue
+        $box
+    }
+    $existed = Test-Path $Dir
+    $box = & $diverted
+    if ($box -and -not $existed) {
+        Remove-Item $Dir -Force -ErrorAction SilentlyContinue     # no -Recurse: it is empty, or it is not ours
+        $cmd = "cmd.exe /d /c mkdir `"$Dir`""
+        $made = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } -ErrorAction SilentlyContinue
+        if ($made -and $made.ProcessId) { Wait-Process -Id $made.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+        $box = & $diverted
+    }
     if ($box) {
-        throw ("This installer is running inside an app container ($($box.Name)) and the suite is " +
-               "under AppData ($GmBase): it would land in the app's private LocalCache, invisible to " +
-               "other clients and deleted with the app. Run install.ps1 from a normal PowerShell window.")
+        throw ("This installer is running inside an app container ($($box.Name)) and the suite folder " +
+               "($Dir) would land in the app's private LocalCache, invisible to other clients and " +
+               "deleted with the app. Run the installer from a normal PowerShell window.")
     }
 }
+$GmBase = if ($env:GM_HOME) { $env:GM_HOME } else { Get-DefaultSuite }
+Initialize-SuiteFolder $GmBase
 $Venv = Join-Path $GmBase "graymatter\.venv"
 # Le due posizioni precedenti, nell'ordine in cui sono esistite. Un venv non e'
 # spostabile (pyvenv.cfg e gli script hanno path assoluti, e i client MCP

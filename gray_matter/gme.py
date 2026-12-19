@@ -5,9 +5,9 @@ file here after install. The GUI reads these to find the correct Python
 for each tool.
 
 Location:
-    Windows: %LOCALAPPDATA%\\GrayMatterEnvironment\\
-    macOS:   ~/Library/Application Support/GrayMatterEnvironment/
-    Linux:   ~/.local/share/GrayMatterEnvironment/
+    Windows: %LOCALAPPDATA%\\Programs\\GrayMatterEnvironment\\registry\\
+    macOS:   ~/.local/share/GrayMatterEnvironment/registry/
+    Linux:   ~/.local/share/GrayMatterEnvironment/registry/
 
 Usage:
     from gray_matter.gme import read_tool, write_tool, list_tools
@@ -107,13 +107,15 @@ def user_base() -> Path:
 
 def _default_suite() -> Path:
     """paths.default_suite() on this module's platform test (sys.platform, which
-    the platform tests patch): on Windows %USERPROFILE%\\GrayMatterEnvironment,
-    an existing suite under %LOCALAPPDATA% kept while the new place is missing."""
+    the platform tests patch): on Windows %LOCALAPPDATA%\\Programs\\
+    GrayMatterEnvironment, a suite in a former place kept while that is missing."""
     old = user_base() / "GrayMatterEnvironment"
     if sys.platform != "win32":
         return old
-    new = Path(os.path.expanduser("~")) / "GrayMatterEnvironment"
-    return old if (not new.is_dir() and old.is_dir()) else new
+    home = Path(os.path.expanduser("~"))
+    local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    new = local / "Programs" / "GrayMatterEnvironment"
+    return next((d for d in (new, home / "GrayMatterEnvironment", old) if d.is_dir()), new)
 
 
 def _legacy_macos_root() -> Path:
