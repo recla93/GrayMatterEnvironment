@@ -510,15 +510,29 @@ def bridges_for(topic: str, tags: "set[str] | None" = None,
 
 def decay(amount: float = 1.0, max_idle_seconds: float = 7 * 24 * 3600,
           prune_below: float = 1.0) -> int:
-    """Idle bridges lose `amount` weight; those below `prune_below` are dropped.
+    """Bridges idle longer than `max_idle_seconds` lose `amount` weight per
+    `max_idle_seconds` of elapsed time; those below `prune_below` are dropped.
     Returns how many were pruned. Bridges are hypotheses — unused ones fade.
-    A promoted bridge is a record, not a hypothesis: it is left alone."""
+    A promoted bridge is a record, not a hypothesis: it is left alone.
+
+    By time, not by call: the daemon calls this at every idle period, and a
+    fixed loss per call took a weight-5 bridge in five idles. The time of the
+    last run lives in `bridges_meta`; the first run only sets it.
+    """
     now = time.time()
     conn = _connect()
     try:
+        conn.execute("CREATE TABLE IF NOT EXISTS bridges_meta (k TEXT PRIMARY KEY, v REAL NOT NULL)")
+        row = conn.execute("SELECT v FROM bridges_meta WHERE k='last_decay'").fetchone()
+        last = row["v"] if row is not None else now
+        conn.execute("INSERT OR REPLACE INTO bridges_meta (k, v) VALUES ('last_decay', ?)", (now,))
+        # ponytail: a bridge that crossed the idle line between two runs loses the
+        # whole gap, not only the part after the line; the gap is one idle period.
+        loss = amount * max(0.0, now - last) / max_idle_seconds
         before = conn.execute("SELECT COUNT(*) AS c FROM bridges").fetchone()["c"] or 0
-        conn.execute("UPDATE bridges SET weight=weight-? WHERE ?-last_used > ? AND promoted=0",
-                     (amount, now, max_idle_seconds))
+        if loss > 0:
+            conn.execute("UPDATE bridges SET weight=weight-? WHERE ?-last_used > ? AND promoted=0",
+                         (loss, now, max_idle_seconds))
         conn.execute("DELETE FROM bridges WHERE weight < ? AND promoted=0", (prune_below,))
         after = conn.execute("SELECT COUNT(*) AS c FROM bridges").fetchone()["c"] or 0
         conn.commit()

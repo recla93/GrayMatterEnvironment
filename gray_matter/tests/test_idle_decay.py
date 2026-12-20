@@ -62,3 +62,32 @@ def test_a_gateway_call_moves_the_daemon_idle_clock():
     assert "_last_call_time = time.time()" in src[i_call:i_next], (
         "the IPC call branch must move the daemon's idle clock")
     assert "global _last_call_time" in src, "without `global` the assignment is a local"
+
+
+def test_bridges_fade_by_elapsed_time_not_by_idle_count(monkeypatch, tmp_path):
+    """Cinque pause di fila non tolgono più peso di un istante: il calo segue
+    il tempo trascorso (1 di peso a settimana, oltre la settimana di inattività)."""
+    import sqlite3
+    from gray_matter import bridges as br
+    monkeypatch.setenv("GRAY_MATTER_BRIDGES", str(tmp_path / "bridges.db"))
+    week = 7 * 24 * 3600
+    br.add_bridge("alpha", "beta")
+    db0 = sqlite3.connect(tmp_path / "bridges.db"); db0.execute("UPDATE bridges SET weight = 5"); db0.commit(); db0.close()
+    db = sqlite3.connect(tmp_path / "bridges.db")
+    db.execute("UPDATE bridges SET last_used = last_used - 30 * 24 * 3600")   # a month idle
+    db.commit()
+    db.close()
+    br.decay()                                   # first run: sets the clock only
+    for _ in range(5):
+        br.decay()
+    db = sqlite3.connect(tmp_path / "bridges.db")
+    w = db.execute("SELECT weight FROM bridges").fetchone()[0]
+    assert w > 4.99, w
+    db.close()
+    real = time.time
+    monkeypatch.setattr(br.time, "time", lambda: real() + 2 * week)   # two weeks later
+    br.decay()
+    db = sqlite3.connect(tmp_path / "bridges.db")
+    w = db.execute("SELECT weight FROM bridges").fetchone()[0]
+    assert 2.9 < w < 3.1, w
+    db.close()

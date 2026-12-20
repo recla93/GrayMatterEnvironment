@@ -687,7 +687,7 @@ def _save_user_json(p: Path, data) -> None:
     lo stesso genere di file (accenti escapati, nessun backup, scrittura non
     atomica)."""
     p.parent.mkdir(parents=True, exist_ok=True)
-    if p.exists():
+    if p.exists() and not p.with_suffix(p.suffix + ".bak").exists():   # the original, once
         shutil.copyfile(p, p.with_suffix(p.suffix + ".bak"))
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -852,7 +852,7 @@ def _deploy_kimi(src: Path, dry_run: bool) -> tuple[list[str], str]:
                 f"timeout = {timeout}")
     new = new.lstrip("\n") + "\n"
     if new != text:
-        if cfg.exists():
+        if cfg.exists() and not cfg.with_suffix(".toml.bak").exists():   # the original, once
             shutil.copyfile(cfg, cfg.with_suffix(".toml.bak"))
         cfg.write_text(new, encoding="utf-8", newline="\n")
     return deployed, "hooks copied + SessionStart/UserPromptSubmit/Stop registered in config.toml"
@@ -1293,6 +1293,10 @@ def _remove_data(name: str, path: str, dry_run: bool) -> dict:
                 shutil.rmtree(p, ignore_errors=True)
             else:
                 p.unlink(missing_ok=True)
+            if p.exists():   # rmtree(ignore_errors) is silent on a locked file
+                left = sum(1 for f in p.rglob("*") if f.is_file()) if p.is_dir() else 1
+                return {"action": "remove_data", "ok": False, "name": name, "path": path,
+                        "detail": f"{left} file(s) still on disk (in use? stop the daemon first)"}
         return {"action": "remove_data", "ok": True, "name": name, "path": path}
     except OSError as exc:
         return {"action": "remove_data", "ok": False, "name": name, "detail": str(exc)}

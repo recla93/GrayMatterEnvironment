@@ -1,6 +1,16 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **Fixed: a daily backup written with errors no longer counts as done.** The day folder carries
+  `_INCOMPLETE.txt` with the errors, and the daemon retries it at most once an hour. A forced
+  backup (`gray-matter backup --force`) with errors keeps the complete copy of the day.
+- **Fixed: removing data answers "not done" when a file stayed on disk**, a locked one, with how
+  many are left. Before, it answered ok.
+- **Fixed: the `.bak` of a client's config is its original**, written once. A second install
+  overwrote it with a config that already had our entries. A failed write is rolled back to the
+  file as it was a moment before. The same holds for the hooks' configs and the cloud `.env`.
+- **Fixed: unused bridges fade by elapsed time**, one weight a week after a week unused. They
+  lost one weight at every idle period of the daemon: a weight-5 bridge was gone in five.
 - **New control center.** A dark, steel-like look with the tools in the top bar: a click on one
   opens the menu of its commands. The commands are cards with a name and an icon, grouped by
   what they are for; one opens in a panel at the side, with its exact line. The console stays

@@ -26,6 +26,18 @@ def test_register_json_gateway_evicts_neuron(tmp_path):
     assert (tmp_path / "claude_desktop_config.json.bak").exists()
 
 
+def test_a_second_register_keeps_the_original_bak(tmp_path):
+    """Il .bak è l'originale del client: la seconda installazione non lo
+    sovrascrive con un file che contiene già le nostre voci."""
+    cfg = tmp_path / "claude_desktop_config.json"
+    original = json.dumps({"mcpServers": {"other": {"command": "x"}}})
+    cfg.write_text(original, encoding="utf-8")
+    spec = {"label": "Claude Desktop", "style": "args"} | {"keys": ["mcpServers"]}
+    for _ in range(2):
+        assert clients._register_json(spec, str(cfg), ["gray-matter"], "py")["ok"]
+    assert (tmp_path / "claude_desktop_config.json.bak").read_text(encoding="utf-8") == original
+
+
 def test_register_json_non_dict_root_returns_error_not_crash(tmp_path):
     """JSON valido ma root non-oggetto: un tempo esplodeva (setdefault su str/list),
     ora error pulito e file lasciato intatto."""
@@ -159,3 +171,24 @@ def test_ipc_shutdown_flushes_workers_before_exiting(monkeypatch):
     i_exit = src.find("os._exit(0)")
     assert i_flush != -1, "lo shutdown IPC non fa il flush dei worker"
     assert i_flush < i_exit, "il flush deve precedere os._exit, o non viene eseguito"
+
+
+def test_a_failed_verification_restores_the_file_as_it_was(tmp_path, monkeypatch):
+    """Il rollback rimette il file di un attimo prima, non il .bak più vecchio."""
+    cfg = tmp_path / "claude_desktop_config.json"
+    (tmp_path / "claude_desktop_config.json.bak").write_text("{}", encoding="utf-8")   # the original
+    now = json.dumps({"mcpServers": {"other": {"command": "x"}}})
+    cfg.write_text(now, encoding="utf-8")
+    real, calls = json.loads, {"n": 0}
+
+    def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] > 1:                       # the re-read after the write
+            raise json.JSONDecodeError("truncated", "", 0)
+        return real(*a, **k)
+    monkeypatch.setattr(clients.json, "loads", flaky)
+    spec = {"label": "Claude Desktop", "style": "args"} | {"keys": ["mcpServers"]}
+    r = clients._register_json(spec, str(cfg), ["gray-matter"], "py")
+    monkeypatch.undo()
+    assert r["ok"] is False and "rolled back" in r["detail"]
+    assert cfg.read_text(encoding="utf-8") == now

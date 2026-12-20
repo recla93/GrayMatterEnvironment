@@ -88,7 +88,7 @@ def update_env_file(path: Path, updates: dict[str, str],
     old = "\n".join(lines) + ("\n" if lines else "")
     if new == old:
         return False
-    if path.exists():
+    if path.exists() and not path.with_suffix(path.suffix + ".bak").exists():   # the original, once
         shutil.copy2(path, path.with_suffix(path.suffix + ".bak"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new, encoding="utf-8")

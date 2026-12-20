@@ -36,6 +36,8 @@ from gray_matter import paths as _paths
 
 KEEP = int(os.environ.get("GM_BACKUP_KEEP", "7") or 0)
 PREFIX = "gm-graph-backup_"
+INCOMPLETE = "_INCOMPLETE.txt"   # in a day folder written with errors: the day is not done
+RETRY_S = 3600                   # an incomplete day is retried at most once an hour
 _LOCK = threading.Lock()   # held while a copy is in flight (see wait_idle)
 
 
@@ -83,6 +85,8 @@ def run(day: str | None = None, keep: int = KEEP, force: bool = False) -> tuple[
 
     Idempotent per day: a second call the same day is a no-op unless `force`,
     which replaces the day's folder with a fresh copy (the CLI's "backup now").
+    A day written with errors carries INCOMPLETE and is retried after RETRY_S;
+    a copy with errors never replaces a complete one.
     """
     if keep <= 0:
         return None, []
@@ -93,8 +97,13 @@ def run(day: str | None = None, keep: int = KEEP, force: bool = False) -> tuple[
 def _run_locked(day: str | None, keep: int, force: bool) -> tuple[Path | None, list[str]]:
     root = _paths.backups_dir()
     folder = root / f"{PREFIX}{day or time.strftime('%Y-%m-%d')}"
+    marker = folder / INCOMPLETE
+    old_complete = folder.exists() and not marker.exists()
     if folder.exists() and not force:
-        return None, []
+        # Done, unless the day was written with errors: then retry, but not on
+        # every 30 s tick of the daemon while a file stays unreadable.
+        if old_complete or time.time() - marker.stat().st_mtime < RETRY_S:
+            return None, []
     root.mkdir(parents=True, exist_ok=True)
     for stale in root.glob(f"{PREFIX}*.tmp"):        # a previous run died mid-copy
         shutil.rmtree(stale, ignore_errors=True)
@@ -111,6 +120,12 @@ def _run_locked(day: str | None, keep: int, force: bool) -> tuple[Path | None, l
                 _copy(f, tmp / tool)
             except Exception as exc:  # noqa: BLE001 — one bad file must not lose the others
                 errors.append(f"{tool}/{f.name}: {exc}")
+    if errors and old_complete:
+        # A copy with holes never replaces a complete one (a forced run).
+        shutil.rmtree(tmp, ignore_errors=True)
+        return None, errors + [f"kept the complete copy {folder.name}: the new one had errors"]
+    if errors:
+        (tmp / INCOMPLETE).write_text("\n".join(errors) + "\n", encoding="utf-8")
     # Swap, never delete-then-write: a kill in between leaves the old copy as
     # `.old` and the new one as `.tmp` — either is recoverable, nothing is gone.
     old = Path(f"{folder}.old")

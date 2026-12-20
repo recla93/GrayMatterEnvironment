@@ -92,3 +92,17 @@ def test_paths_finds_the_previous_locations_and_skips_the_active_one(tmp_path, m
     assert found == [str(tmp_path / "graymatter" / ".venv"),
                      str(tmp_path / "gray-matter" / ".venv")]
     assert str(active) not in found, "it would offer to delete the venv in use twice"
+
+
+def test_remove_data_is_not_ok_while_a_file_survives(tmp_path, monkeypatch):
+    """rmtree(ignore_errors) tace su un file bloccato: l'esito guarda il disco."""
+    from gray_matter import executor
+    d = tmp_path / "graphs"
+    d.mkdir()
+    (d / "graph_ai.db").write_bytes(b"x")
+    monkeypatch.setattr(executor.shutil, "rmtree", lambda *a, **k: None)   # the lock
+    r = executor._remove_data("neuron_graphs", str(d), dry_run=False)
+    assert r["ok"] is False and "1 file(s) still on disk" in r["detail"]
+    monkeypatch.undo()
+    assert executor._remove_data("neuron_graphs", str(d), dry_run=False)["ok"] is True
+    assert not d.exists()

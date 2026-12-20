@@ -204,3 +204,31 @@ def test_shutdown_waits_for_a_copy_in_flight(suite):
         backup._copy = real_copy
         t.join()
     assert (suite / "backups" / "gm-graph-backup_2026-09-13" / "gray-matter" / "bridges.db").exists()
+
+
+def test_a_day_with_errors_is_marked_and_retried(suite, monkeypatch):
+    """Un giorno scritto con errori non conta come fatto: porta il segno e si
+    ritenta, ma non a ogni giro del daemon (RETRY_S)."""
+    bad = suite / "gm/bridges.db"
+    bad.write_bytes(b"not a database at all, but long enough")
+    folder, errors = backup.run(day="2026-09-13")
+    assert errors and (folder / backup.INCOMPLETE).is_file()
+    assert backup.run(day="2026-09-13") == (None, []), "subito dopo: non si ritenta"
+    monkeypatch.setattr(backup, "RETRY_S", 0)
+    bad.unlink()
+    _db(bad, range(3))
+    folder, errors = backup.run(day="2026-09-13")
+    assert errors == [] and not (folder / backup.INCOMPLETE).exists()
+    assert _count(folder / "gray-matter" / "bridges.db") == 3
+    assert backup.run(day="2026-09-13") == (None, []), "completo: fatto"
+
+
+def test_a_forced_run_with_errors_keeps_the_complete_copy(suite):
+    db = suite / "gm/bridges.db"
+    _db(db, range(2))
+    folder, _ = backup.run(day="2026-09-13")
+    db.write_bytes(b"not a database at all, but long enough")
+    again, errors = backup.run(day="2026-09-13", force=True)
+    assert again is None and errors[-1].startswith("kept the complete copy")
+    assert _count(folder / "gray-matter" / "bridges.db") == 2
+    assert sorted(p.name for p in (suite / "backups").iterdir()) == ["gm-graph-backup_2026-09-13"]

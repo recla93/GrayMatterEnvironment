@@ -79,7 +79,7 @@ def _load_json(p: Path):
 
 def _save_json(p: Path, data) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
-    if p.exists():
+    if p.exists() and not p.with_suffix(p.suffix + ".bak").exists():   # the original, once
         shutil.copyfile(p, p.with_suffix(p.suffix + ".bak"))
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -125,7 +125,7 @@ def _codex_enable(cfg: Path, plugin_name: str) -> bool:
         return True
     try:
         cfg.parent.mkdir(parents=True, exist_ok=True)
-        if cfg.exists():
+        if cfg.exists() and not cfg.with_suffix(cfg.suffix + ".bak").exists():   # the original, once
             shutil.copyfile(cfg, cfg.with_suffix(cfg.suffix + ".bak"))
         cfg.write_text(new_text, encoding="utf-8")
         return True

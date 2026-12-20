@@ -157,7 +157,7 @@ def _register_toml(spec: dict, path: str, servers: list[str], py: str,
                       "", text)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        if os.path.exists(path):
+        if os.path.exists(path) and not os.path.exists(path + ".bak"):   # the original, once
             Path(path + ".bak").write_text(
                 Path(path).read_text(encoding="utf-8-sig"), encoding="utf-8")
         Path(path).write_text(text, encoding="utf-8")
@@ -266,8 +266,10 @@ def _register_json(spec: dict, path: str, servers: list[str], py: str,
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         existed = os.path.exists(path)
-        if existed:
-            Path(path + ".bak").write_text(raw, encoding="utf-8")   # backup first
+        if existed and not os.path.exists(path + ".bak"):
+            # The client's original, kept once: a second install must not
+            # overwrite it with a config that already carries our entries.
+            Path(path + ".bak").write_text(raw, encoding="utf-8")
         # ensure_ascii=False: paths with accented characters must stay readable,
         # not escape into \uXXXX sequences a client may refuse to resolve.
         Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -286,8 +288,8 @@ def _register_json(spec: dict, path: str, servers: list[str], py: str,
     # entries alongside gray-matter is as wrong as one missing gray-matter.
     if not (isinstance(node, dict) and all(s in node for s in servers)
             and not any(s in node for s in evict)):
-        if existed and os.path.exists(path + ".bak"):
-            shutil.copyfile(path + ".bak", path)
+        if existed:
+            Path(path).write_text(raw, encoding="utf-8")   # the file as it was a moment ago
         elif not existed:
             # No .bak to restore from - the file is ours, and a half-written
             # config is worse than the absent one the client already handles.
@@ -549,7 +551,7 @@ def _sync_manifest_clients(results: list[dict]) -> None:
 
 def deregister(servers: "list[str] | None" = None) -> list[dict]:
     """Remove ``servers`` (default: whole trio incl. legacy slugs) from every
-    existing client config. Backup `.bak` before each write; JSONC/unreadable
+    existing client config. `.bak` keeps the original, written once; JSONC/unreadable
     configs are reported, never clobbered. Claude Code goes via its CLI."""
     targets = tuple(servers) if servers else ("gray-matter", *GATEWAY_EVICT)
     results: list[dict] = []
@@ -590,7 +592,8 @@ def deregister(servers: "list[str] | None" = None) -> list[dict]:
                         removed.append(s)
             if removed:
                 try:
-                    Path(path + ".bak").write_text(raw, encoding="utf-8")
+                    if not os.path.exists(path + ".bak"):
+                        Path(path + ".bak").write_text(raw, encoding="utf-8")
                     Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
                 except OSError as exc:
                     results.append({"client": spec["label"], "ok": False,

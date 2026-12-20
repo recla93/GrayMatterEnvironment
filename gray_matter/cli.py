@@ -360,6 +360,9 @@ def cmd_backup(force: bool = False) -> None:
     folder, errors = backup.run(force=force)
     for e in errors:
         print(f"  [!] {e}")
+    if folder is None and errors:
+        print("Nessuna nuova copia: quella di oggi resta com'era.")
+        return
     if folder is None:
         print(f"Backup di oggi già presente in {paths.backups_dir()} (--force per rifarlo).")
         return
