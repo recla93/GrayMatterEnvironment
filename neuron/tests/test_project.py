@@ -1,17 +1,19 @@
 """Fase G foundation: project_id marker + path canonicalization (stdlib-only)."""
+import json
 import os
 
 from neuron import project as P
 
 
-def test_init_is_idempotent_and_returns_uuid(tmp_path):
-    pid = P.init_project(tmp_path)
-    assert isinstance(pid, str) and len(pid) == 36
-    assert P.init_project(tmp_path) == pid            # never overwrites a shared id
+def _mark(root, pid="3f2a0c9e-0000-4000-8000-000000000001"):
+    """A project marker, as a teammate would have it in the shared folder."""
+    (root / P.MARKER_DIR).mkdir()
+    (root / P.MARKER_DIR / P.MARKER_FILE).write_text(json.dumps({"id": pid}), encoding="utf-8")
+    return pid
 
 
 def test_read_and_root(tmp_path):
-    pid = P.init_project(tmp_path)
+    pid = _mark(tmp_path)
     f = tmp_path / "gray_matter" / "server.py"
     f.parent.mkdir(parents=True); f.write_text("")
     assert P.read_project_id(f) == pid
@@ -19,7 +21,7 @@ def test_read_and_root(tmp_path):
 
 
 def test_canonical_ref_is_posix_relative_and_shared(tmp_path):
-    pid = P.init_project(tmp_path)
+    pid = _mark(tmp_path)
     f = tmp_path / "Neuron" / "src" / "neuron" / "models.py"
     f.parent.mkdir(parents=True); f.write_text("")
     ref = P.canonical_ref(f, by="dev")
@@ -37,12 +39,8 @@ def test_unmarked_file_is_local_not_shared(tmp_path):
     assert ref["project_id"] is None                  # -> routed to per-user sidecar
 
 
-def test_sidecar_dir_is_per_user(tmp_path):
-    assert "path_sidecar" in str(P.sidecar_dir())
-
-
 def test_canonicalize_absolute_file_ref(tmp_path):
-    P.init_project(tmp_path)
+    _mark(tmp_path)
     f = tmp_path / "gray_matter" / "server.py"
     f.parent.mkdir(parents=True); f.write_text("")
     refs = P.canonicalize_references(
@@ -53,7 +51,7 @@ def test_canonicalize_absolute_file_ref(tmp_path):
 
 
 def test_canonicalize_is_idempotent(tmp_path):
-    P.init_project(tmp_path)
+    _mark(tmp_path)
     f = tmp_path / "a.py"; f.write_text("")
     once = P.canonicalize_references([{"type": "file", "path": str(f)}], by="x")
     twice = P.canonicalize_references(once, by="y")        # already has project_id

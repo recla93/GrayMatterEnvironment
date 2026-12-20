@@ -1,6 +1,9 @@
 # ADR-004: Drift cross-contesto + consolidation "sleep-mode" (pre-staging asincrono)
 
-**Stato:** Accepted (2026-07-08) — Opzione A implementata (E3.1–E3.4). Sleep-mode gira nel fallback
+**Stato:** Accepted (2026-07-08) — Opzione A implementata (E3.1–E3.4). **Drift ritirato il
+2026-12-20:** chi lo formava (lo spark cross-dominio e `auto`) era già stato tolto, e il richiamo fra
+contesti passa dalla ricerca sui fatti (E3.5); `form_drift_link` e la superficie a `depth>=3` sono
+stati rimossi, i vecchi drift link non vengono più caricati. Sleep-mode gira nel fallback
 "consolidation all'avvio-se-inattivo" (nessuno scheduler esterno cablato: integrazione futura).
 **Data:** 2026-07-07
 **Deciders:** recla93 (owner)

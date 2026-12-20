@@ -2,7 +2,7 @@
 
     <suite>/backups/gm-graph-backup_2026-09-13/
         gray-matter/  bridges.db
-        neuron/       graph_*.db  _cross_links.json
+        neuron/       graph_*.db
         neurag/       knowledge.db  config.json
 
 Sources come from `paths.data_paths()` — the inventory the uninstaller reads —

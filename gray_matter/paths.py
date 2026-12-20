@@ -526,9 +526,6 @@ class Manifest:
     def record_component(self, name: str, **info) -> None:
         self.data.setdefault("components", {})[name] = info
 
-    def remove_component(self, name: str) -> None:
-        self.data.get("components", {}).pop(name, None)
-
     def set_clients(self, clients) -> None:
         self.data["clients"] = sorted(set(clients))
 

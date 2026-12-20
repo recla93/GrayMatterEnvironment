@@ -1,6 +1,20 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **Removed: drift links** (E3.1/E3.2), the implicit cross-context links. What formed them (the
+  cross-domain spark and `auto`) was already gone, the live memory held none, and recall across
+  contexts goes through the facts' search. `NEURON_DRIFT_COOLDOWN` and
+  `NEURON_DRIFT_EXPIRY_TURNS` left; a drift row of an old file is no longer loaded.
+- **Removed: the cross-context trail** (`_cross_links.json`), written at an auto-switch and read
+  by nothing. A file already on disk is left alone.
+- Removed unused helpers: `project.init_project`, `project.sidecar_dir`.
+- **Fixed: `neuron manage --repair-links` keeps drift links**, whose target lives in another
+  context; it removed every one as dangling. It refuses to delete while another process (the
+  Gray Matter daemon) holds the graphs.
+- **Fixed: a new context name may not contain `__`**, the file-name spelling of `/`: `a__b` was
+  read back as `a/b`, two graph objects over one file.
+- **Fixed: `move_facts` saves the target before the source**: a crash in between leaves a fact
+  in both graphs, never one superseded by an id that is not on disk.
 - **`neuron consolidate` and `neuron manage --consolidate` have the tool's protections.** They merged
   at a fixed 0.85, which on Granite pairs 1579 of 1801 real concepts, archived orphans by default and
   took no backup. Now both go through the `consolidate` tool, and through the daemon when it runs.

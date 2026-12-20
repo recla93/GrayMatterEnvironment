@@ -20,14 +20,6 @@ import time
 
 from mcp import types as _mcp_types
 
-# Freshness TTL: prima il graph cache veniva svuotato a OGNI chiamata, cioè
-# grafo interamente riletto dal DB per ogni tool call — con pulse che ne fa
-# 2-3 per turno, e sul tier Turso cloud ogni rilettura passa dalla rete, era
-# QUESTO il collo dei 2-3s, non il calcolo dell'embedding (il modello è già
-# caldo qui). Ora si rilegge al massimo ogni TTL secondi: dentro lo stesso
-# turno il grafo resta in memoria. 0 = comportamento vecchio (clear sempre).
-_FRESH_TTL = float(os.environ.get("GM_WORKER_FRESH_TTL", "5"))
-
 # Checkpoint periodico (fix B): ogni N mutazioni il grafo viene salvato su
 # disco, cosi' anche un kill sporco del processo (niente shutdown via pipe)
 # perde al massimo l'ultimo intervallo, non l'intera sessione. 0 = off.
@@ -83,7 +75,6 @@ def main() -> None:
         except Exception:  # noqa: BLE001 — an upgrade must never keep the worker from starting
             pass
     loop = asyncio.new_event_loop()
-    last_clear = 0.0
     for line in sys.stdin:
         line = line.strip()
         if not line:

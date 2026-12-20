@@ -8,11 +8,9 @@ Cross-context links connect nodes across different graphs.
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import os
 import time
-from dataclasses import dataclass
 from typing import Any
 
 from neuron import db as _db
@@ -38,10 +36,13 @@ _BAD_NAME_CHARS = set('<>:"\\|?*')
 def check_context_name(ctx: str) -> None:
     """Raise ValueError when `ctx` cannot be a new context's name."""
     bad = sorted({ch for ch in ctx if ch in _BAD_NAME_CHARS or ord(ch) < 32})
-    if bad or len(ctx) > CONTEXT_NAME_MAX or ".." in ctx:
+    # "__" is how "/" is spelled in a file name: 'a__b' would be read back as
+    # 'a/b', two graph objects over one file.
+    if bad or len(ctx) > CONTEXT_NAME_MAX or ".." in ctx or "__" in ctx:
         raise ValueError(
             f"invalid context name {ctx!r}: use a short label (max {CONTEXT_NAME_MAX} "
-            f"chars, no {''.join(sorted(_BAD_NAME_CHARS))}), e.g. 'llm' or 'studio/bash'")
+            f"chars, no {''.join(sorted(_BAD_NAME_CHARS))}, no '..' or '__'), "
+            f"e.g. 'llm' or 'studio/bash'")
 
 # The seed DB (base_knowledge.db, Neuron's own manual) is no longer shipped
 # (6.9.0). Graphs warm-started from it before 6.6 may still carry its nodes, and
@@ -81,17 +82,6 @@ _SHIPPED_SEED_TOPICS = {
 }
 
 
-@dataclass
-class CrossLink:
-    source_context: str
-    source_keyword: str
-    target_context: str
-    target_keyword: str
-    link_type: str
-    weight: str
-    rationale: str
-
-
 class GraphRegistry:
     """Manages multiple Graph instances keyed by context path.
 
@@ -103,7 +93,6 @@ class GraphRegistry:
         self._graphs_dir = graphs_dir
         os.makedirs(graphs_dir, exist_ok=True)
         self._graphs: dict[str, Graph] = {}
-        self._cross_links: list[CrossLink] = []
         self._active: str = "default"
         self._active_file = os.path.join(graphs_dir, "_active_context.txt")
         # Restore last active context from disk
@@ -129,8 +118,6 @@ class GraphRegistry:
         except Exception as e:  # noqa: BLE001 — unreadable pointer: start in "default"
             log.debug("active context not restored from %s: %s", self._active_file, e)
         self._unreadable: dict[str, float] = {}     # context -> when to try it again
-        self._cross_db = os.path.join(graphs_dir, "_cross_links.json")
-        self._load_cross_links()
 
     # ------------------------------------------------------------------
     # Path helpers
@@ -364,7 +351,6 @@ class GraphRegistry:
         """
         for ctx, g in self._graphs.items():
             g.save_sqlite(self._db_path(ctx), context=ctx)
-        self._save_cross_links()
 
     def save(self, context: str | None = None) -> None:
         """Persist a single context graph (never writes to seed). No context: the
@@ -375,85 +361,6 @@ class GraphRegistry:
         g   = self.get(ctx)
         db  = self._db_path(ctx)
         g.save_sqlite(db, context=ctx)
-
-    # ------------------------------------------------------------------
-    # Cross-context links
-    # ------------------------------------------------------------------
-
-    def add_cross_link(
-        self,
-        source_context: str, source_keyword: str,
-        target_context: str, target_keyword: str,
-        link_type: str = "analogy", weight: str = "medium", rationale: str = "",
-    ) -> None:
-        """Record that a concept in one context led to a concept in another.
-
-        Deduplicated on the two (context, keyword) endpoints: `_cross_links` is
-        a flat list loaded whole at startup, and the auto-switch appends to it
-        every time the subject moves. The same passage recurs across sessions —
-        without this, months of use grow an unbounded list of identical rows,
-        all of them re-read on every start.
-
-        ponytail: the first entry wins and the repeat is dropped. Recording that
-        a passage happened AGAIN would be the Hebbian thing to do (this codebase
-        promotes link weight monotonically elsewhere), but nothing reads the
-        count yet — add it when something does.
-        """
-        key = (source_context, source_keyword, target_context, target_keyword)
-        for cl in self._cross_links:
-            if (cl.source_context, cl.source_keyword,
-                    cl.target_context, cl.target_keyword) == key:
-                return
-        self._cross_links.append(CrossLink(
-            source_context=source_context, source_keyword=source_keyword,
-            target_context=target_context, target_keyword=target_keyword,
-            link_type=link_type, weight=weight, rationale=rationale,
-        ))
-        # Scritto QUI, non solo al checkpoint. `store_turn` fa `save(ctx)` a
-        # ogni turno, ma `save(ctx)` non tocca il trail: fino a `save_all()` la
-        # riga viveva solo in memoria. Uno switch seguito da una morte sporca
-        # del processo lasciava quindi i turni sul disco e il collegamento fra
-        # le due meta' della sessione perso -- che e' esattamente il guasto per
-        # cui il trail e' stato scritto, un giro piu' in la'.
-        #
-        # Costa poco: la dedup sopra fa uscire in anticipo i passaggi ripetuti,
-        # quindi si scrive solo quando nasce davvero una riga nuova, cioe' a un
-        # cambio di contesto mai visto prima. Best-effort come il chiamante: un
-        # trail non salvato non puo' far fallire lo switch che lo ha generato.
-        try:
-            self._save_cross_links()
-        except OSError as e:
-            log.debug("could not persist the cross-context trail: %s", e)
-
-    def get_cross_links(self, context: str) -> list[CrossLink]:
-        ctx    = context.lower().strip("/")
-        result = []
-        for cl in self._cross_links:
-            if cl.source_context == ctx or cl.target_context == ctx:
-                result.append(cl)
-            elif ctx.startswith(cl.source_context) or ctx.startswith(cl.target_context):
-                result.append(cl)
-        return result
-
-    def _load_cross_links(self) -> None:
-        if os.path.exists(self._cross_db):
-            try:
-                with open(self._cross_db, encoding="utf-8") as f:
-                    for item in json.load(f):
-                        self._cross_links.append(CrossLink(**item))
-            except (json.JSONDecodeError, KeyError, TypeError) as e:
-                # Kept aside, never overwritten (2026-12-11): the next save used
-                # to replace an unreadable file with an empty list, silently.
-                bad = f"{self._cross_db}.corrupt"
-                os.replace(self._cross_db, bad)
-                log.warning("cross links unreadable (%s): moved to %s, starting empty", e, bad)
-                self._cross_links = []
-
-    def _save_cross_links(self) -> None:
-        tmp = f"{self._cross_db}.{os.getpid()}.tmp"     # a torn write never replaces the file
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump([cl.__dict__ for cl in self._cross_links], f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self._cross_db)
 
 
 def _name_words(name: str) -> list[str]:

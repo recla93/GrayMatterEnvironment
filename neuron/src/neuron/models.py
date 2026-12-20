@@ -58,12 +58,6 @@ SALIENCE_DECAY_AMOUNT    = _env_int("NEURON_SALIENCE_DECAY_AMOUNT", 1)
 HEBBIAN_COOLDOWN         = _env_int("NEURON_HEBBIAN_COOLDOWN", 2)   # min turns between two counts on the same link
 HEBBIAN_UPGRADE_MEDIUM   = _env_int("NEURON_HEBBIAN_UPGRADE_MEDIUM", 3)   # co_activation_count promoting tangential -> medium
 HEBBIAN_UPGRADE_STRONG   = _env_int("NEURON_HEBBIAN_UPGRADE_STRONG", 8)   # co_activation_count promoting medium    -> strong
-# Drift links (E3.1): implicit cross-context associations formed without a rationale
-# when a node from another *visited* context surfaces alongside the current keywords.
-# Highest noise risk, so the rules are strict: born tangential, one per DRIFT_COOLDOWN
-# turns, and pruned faster than intra-context tangentials (DRIFT_EXPIRY_TURNS < 5).
-DRIFT_COOLDOWN           = _env_int("NEURON_DRIFT_COOLDOWN", 5)   # min turns between forming/reinforcing the same drift
-DRIFT_EXPIRY_TURNS       = _env_int("NEURON_DRIFT_EXPIRY_TURNS", 3)   # inactive turns before a drift link is pruned
 # Sleep-mode (E3.3): when a graph is loaded after being idle longer than
 # SLEEP_IDLE_SECONDS, it may consolidate.
 SLEEP_IDLE_SECONDS       = _env_int("NEURON_SLEEP_IDLE_SECONDS", 1800)     # 30 min idle → sleep-mode on next load
@@ -535,7 +529,7 @@ class Link:
     last_active_turn: int
     inactive_turns:  int = 0
     co_activation_count: int = 0   # Hebbian reinforcement counter (E2.1)
-    target_context:  str | None = None   # set on drift links → context the target lives in (E3.1)
+    target_context:  str | None = None   # was the drift links' far context (gone 2026-12-20); column kept for old files
 
 
 @dataclass
@@ -631,9 +625,6 @@ class Graph:
     # only (not persisted): losing it on restart merely allows one extra count after
     # a reload, which is harmless anti-noise state, not worth a schema column. (E2.1)
     _coact_cooldown: dict = field(default_factory=dict)
-    # Drift cooldown: (source, target, target_context) -> last turn formed/reinforced.
-    # In-memory anti-noise, same rationale as _coact_cooldown. (E3.1)
-    _drift_cooldown: dict = field(default_factory=dict)
     # Sleep-mode (E3.3): _loaded_ts is the last-active timestamp read at load (transient).
     _loaded_ts: "float | None" = None
 
@@ -1195,7 +1186,7 @@ class Graph:
         Tangential like a same-turn pair; as a last link it never expires."""
         degree: dict = {}
         for lk in self.links:
-            if lk.link_type != "drift" and lk.source != lk.target:
+            if lk.source != lk.target:
                 for end in (lk.source, lk.target):
                     degree[end] = degree.get(end, 0) + 1
         nodes = {self._norm(nd.keyword) for nd in self.nodes}   # links are normalized, loaded nodes may not be
@@ -1256,49 +1247,6 @@ class Graph:
             self.mark_link_dirty(lk)   # count changed → must be persisted
         return upgraded
 
-    def form_drift_link(self, source: str, target: str, target_context: str,
-                        turn: int | None = None) -> "Link | None":
-        """Form (or gently reinforce) an implicit cross-context drift link (E3.1):
-        ``source`` (this context) ↔ ``target`` which lives in ``target_context`` —
-        an association discovered without an explicit rationale. Born tangential,
-        at most once per DRIFT_COOLDOWN turns, and it reuses the Hebbian counter so
-        a bridge noticed repeatedly strengthens. Caller must pass a *visited*
-        ``target_context``. Returns the link, or None on cooldown / invalid input."""
-        source = self._norm(source)
-        target = self._norm(target)
-        if not source or not target or not target_context:
-            return None
-        if source == target and target_context is None:   # never a real self-drift
-            return None
-        turn = self.turn_count if turn is None else turn
-        key = (source, target, target_context)
-        last = self._drift_cooldown.get(key)
-        if last is not None and turn - last < DRIFT_COOLDOWN:
-            return None
-        self._drift_cooldown[key] = turn
-        for lk in self.links:
-            if (lk.link_type == "drift" and lk.source == source
-                    and lk.target == target and lk.target_context == target_context):
-                lk.co_activation_count += 1
-                lk.inactive_turns = 0
-                lk.last_active_turn = turn
-                new_weight = self._hebbian_weight(lk.co_activation_count)
-                if WEIGHT_ORDER.get(new_weight, 0) > WEIGHT_ORDER.get(lk.weight, 0):
-                    lk.weight = new_weight
-                self.mark_link_dirty(lk)
-                return lk
-        lk = Link(source=source, target=target, link_type="drift", weight="tangential",
-                  rationale="", created_turn=turn, last_active_turn=turn,
-                  co_activation_count=1, target_context=target_context)
-        self.links.append(lk)
-        self._dirty = True
-        self.mark_link_dirty(lk)
-        return lk
-
-    def drift_links(self) -> list["Link"]:
-        """All active cross-context drift links (E3.1/E3.2)."""
-        return [lk for lk in self.links if lk.link_type == "drift"]
-
     # ------------------------------------------------------------------
     # Sleep-mode / pre-staging (E3.3 / E3.4)
     # ------------------------------------------------------------------
@@ -1324,10 +1272,7 @@ class Graph:
     # ------------------------------------------------------------------
 
     def get_active_links(self) -> list[Link]:
-        # Drift links are cross-context and surface only on deep get_context (E3.2),
-        # never in the normal active-links view.
-        return [lk for lk in self.links
-                if lk.weight in ("strong", "medium") and lk.link_type != "drift"]
+        return [lk for lk in self.links if lk.weight in ("strong", "medium")]
 
     # ------------------------------------------------------------------
     # Decay / pruning
@@ -1339,23 +1284,19 @@ class Graph:
         A node's LAST link never expires (2026-11-24): expiry left 344 of 1000
         concepts with no link at all, and a concept with no link is out of the
         graph walk. An expired link goes only while both its ends keep another
-        one. Drift links (cross-context) are neither protected nor counted."""
+        one."""
         degree: dict = {}
         for lk in self.links:
-            if lk.link_type != "drift":
-                for end in (lk.source, lk.target):
-                    degree[end] = degree.get(end, 0) + 1
+            for end in (lk.source, lk.target):
+                degree[end] = degree.get(end, 0) + 1
         out = []
         for lk in self.links:
-            # Drift links are the noisiest, so they expire faster (E3.1).
-            expiry = DRIFT_EXPIRY_TURNS if lk.link_type == "drift" else TANGENTIAL_EXPIRY_TURNS
-            if not (lk.weight == "tangential" and lk.inactive_turns > expiry):
+            if not (lk.weight == "tangential" and lk.inactive_turns > TANGENTIAL_EXPIRY_TURNS):
                 continue
-            if lk.link_type != "drift":
-                if degree.get(lk.source, 0) < 2 or degree.get(lk.target, 0) < 2:
-                    continue
-                degree[lk.source] -= 1
-                degree[lk.target] -= 1
+            if degree.get(lk.source, 0) < 2 or degree.get(lk.target, 0) < 2:
+                continue
+            degree[lk.source] -= 1
+            degree[lk.target] -= 1
             out.append(lk)
         return out
 
@@ -1482,7 +1423,7 @@ class Graph:
         # E2.1: Hebbian counter column (older stores lack it)
         if "co_activation_count" not in self._table_cols(conn, "links"):
             conn.execute("ALTER TABLE links ADD COLUMN co_activation_count INTEGER DEFAULT 0")
-        # E3.1: drift link target-context column (older stores lack it)
+        # target_context: the retired drift links' column (older stores lack it)
         if "target_context" not in self._table_cols(conn, "links"):
             conn.execute("ALTER TABLE links ADD COLUMN target_context TEXT")
         conn.execute("DROP INDEX IF EXISTS idx_links_unique")
@@ -1718,11 +1659,10 @@ class Graph:
 
         A copy of nodes between contexts (26/11) carried their links and not
         every node: 38 links pointed at nothing, and a walk could not cross
-        them. Drift links are left alone: their far end lives in another
-        context. Returns how many went; the next save deletes exactly those."""
+        them. Returns how many went; the next save deletes exactly those."""
         nodes = {self._norm(nd.keyword) for nd in self.nodes}
-        gone = [lk for lk in self.links if lk.link_type != "drift"
-                and not {self._norm(lk.source), self._norm(lk.target)} <= nodes]
+        gone = [lk for lk in self.links
+                if not {self._norm(lk.source), self._norm(lk.target)} <= nodes]
         for lk in gone:
             self.remove_link(lk)
         return len(gone)
@@ -2415,6 +2355,8 @@ class Graph:
                   f"created_turn, last_active_turn, inactive_turns, {coact_sql}, "
                   f"{tctx_sql} FROM links")
         for row in conn.execute(f"{select}{scope} ORDER BY id", args):
+            if row[2] == "drift":   # cross-context links, retired 2026-12-20: not loaded
+                continue
             _last_active = row[6] or 0
             # A1 (Piano 05): the persisted inactive_turns can be stale by
             # design (inactive links are no longer re-upserted every turn).

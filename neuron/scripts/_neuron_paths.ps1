@@ -204,7 +204,6 @@ function Get-NeuronPaths {
         Slug        = $Slug
         InstallDir  = Join-Path $local (Join-Path 'Programs' $Slug)
         StoreDir    = $store
-        CrossLinks  = Join-Path $store '_cross_links.json'
         StartMenu   = Join-Path $env:APPDATA ("Microsoft\Windows\Start Menu\Programs\" + $Slug)
         ModelCaches = @($caches)
         # Every place 'Add Neuron to your AI' can register the server (mirror of

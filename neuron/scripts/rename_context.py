@@ -13,7 +13,6 @@ alone. A backup of the graph file is taken first (db.snapshot, tag `pre-rename`)
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 
@@ -44,10 +43,7 @@ def rename(graphs: str, old: str, new: str, apply: bool) -> dict:
             rows[t] = conn.execute(f"SELECT COUNT(*) FROM '{t}' WHERE context=?", (old,)).fetchone()[0]
     report["rows"] = rows
     ptr = os.path.join(graphs, "_active_context.txt")
-    cross = os.path.join(graphs, "_cross_links.json")
     report["pointer"] = os.path.isfile(ptr) and open(ptr, encoding="utf-8").read().strip() == old
-    links = json.load(open(cross, encoding="utf-8")) if os.path.isfile(cross) else []
-    report["cross_links"] = sum((c.get("source_context") == old) + (c.get("target_context") == old) for c in links)
     if not apply:
         conn.close()
         return report
@@ -64,13 +60,6 @@ def rename(graphs: str, old: str, new: str, apply: bool) -> dict:
     if report["pointer"]:
         with open(ptr, "w", encoding="utf-8") as f:
             f.write(new)
-    if report["cross_links"]:
-        for c in links:
-            for k in ("source_context", "target_context"):
-                if c.get(k) == old:
-                    c[k] = new
-        with open(cross, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(links, f, ensure_ascii=False, indent=2)
     report["applied"] = True
     return report
 

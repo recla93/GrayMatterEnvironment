@@ -34,8 +34,6 @@
 | `NEURON_HEBBIAN_COOLDOWN` | `2` | `models.py` | Min turns between co-activation counts on the same link |
 | `NEURON_HEBBIAN_UPGRADE_MEDIUM` | `3` | `models.py` | Co-activation count to promote tangential to medium |
 | `NEURON_HEBBIAN_UPGRADE_STRONG` | `8` | `models.py` | Co-activation count to promote medium to strong |
-| `NEURON_DRIFT_COOLDOWN` | `5` | `models.py` | Min turns between forming/reinforcing the same drift link |
-| `NEURON_DRIFT_EXPIRY_TURNS` | `3` | `models.py` | Inactive turns before a drift link is pruned |
 | `NEURON_SLEEP_IDLE_SECONDS` | `1800` (30 min) | `models.py` | Idle seconds before sleep-mode activates on next load |
 | `NEURON_EPISODES_PER_NODE` | `5` | `models.py` | Fallback only (no embedder): how many recent facts per top concept `pre_turn` looks at. Facts are never evicted: this limits what is read, not what is kept |
 | `NEURON_EPISODE_MAX_CHARS` | `400` | `models.py` | The length a fact should stay under (told to the model in the `store_turn` schema) |

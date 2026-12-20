@@ -141,6 +141,20 @@ def test_move_facts_takes_a_sessions_inbox_facts_to_its_project(S):
     assert "move_facts" not in {t.name for t in asyncio.run(S.list_tools())}, "the daemon's, not the model's"
 
 
+def test_move_facts_saves_the_target_before_the_source(S, monkeypatch):
+    """A crash between the two saves must leave a fact in both graphs, never a
+    source fact superseded by an id that is not on disk."""
+    import json
+    inbox = S._g.get("inbox")
+    a = inbox.add_fact("decision", "The target is written first.", ["order"], 1)["id"]
+    S._g.save("inbox")
+    S._g.get("arbor")
+    saved, real = [], S._g.save
+    monkeypatch.setattr(S._g, "save", lambda c=None: (saved.append(c), real(c))[1])
+    out = json.loads(asyncio.run(S.call_tool("move_facts", {"facts": [a], "source": "inbox", "target": "arbor"}))[0].text)
+    assert out["moved"] and saved == ["arbor", "inbox"], saved
+
+
 def test_switch_context_creates_a_context_only_when_asked(S, tmp_path):
     """2026-12-03: switch_context was the one way a model still made a context
     out of nothing ('ai', a sentence with a colon). It now takes the same gate

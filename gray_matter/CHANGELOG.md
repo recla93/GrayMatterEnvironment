@@ -1,6 +1,8 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- Removed dead code: the negative-shadow judge `bench/negshadow.py` (V8 closed), the worker's
+  `GM_WORKER_FRESH_TTL` (read by nothing), `clients._pick`, `Manifest.remove_component`.
 - **Fixed: a daily backup written with errors no longer counts as done.** The day folder carries
   `_INCOMPLETE.txt` with the errors, and the daemon retries it at most once an hour. A forced
   backup (`gray-matter backup --force`) with errors keeps the complete copy of the day.

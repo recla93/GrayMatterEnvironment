@@ -54,14 +54,6 @@ def test_manifest_round_trip(tmp_path):
     assert again.data["hooks"]["claude-code"] == ["hooks/neuron_sessionstart_hook.py"]
 
 
-def test_manifest_remove_component(tmp_path):
-    p = _reload_with_home(tmp_path)
-    m = p.Manifest()
-    m.record_component("neurag", db=str(p.neurag_db()))
-    m.remove_component("neurag")
-    assert "neurag" not in m.components()
-
-
 def test_manifest_load_missing_is_empty(tmp_path):
     p = _reload_with_home(tmp_path)
     assert p.Manifest.load(tmp_path / "nope.json").components() == {}

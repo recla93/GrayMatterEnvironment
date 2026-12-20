@@ -232,11 +232,6 @@ def _entry(style: str, py: str, args: list[str]) -> dict:
     return {"command": py, "args": args}
 
 
-def _pick(paths: list[str]) -> "str | None":
-    existing = [p for p in paths if os.path.exists(p)]
-    return max(existing, key=os.path.getmtime) if existing else None
-
-
 def _register_json(spec: dict, path: str, servers: list[str], py: str,
                    evict: tuple = ()) -> dict:
     try:

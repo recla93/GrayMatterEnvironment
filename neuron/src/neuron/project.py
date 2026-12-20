@@ -21,8 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
-import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -59,38 +57,6 @@ def read_project_id(start: str | os.PathLike) -> Optional[str]:
         return json.loads(m.read_text(encoding="utf-8")).get("id") or None
     except Exception:
         return None
-
-
-def init_project(root: str | os.PathLike) -> str:
-    """Create ``<root>/.neuron/project.json`` with a fresh UUID if absent, and
-    return the id. Idempotent: an existing marker is read, never overwritten (so a
-    teammate who already initialized it keeps the shared id)."""
-    root = Path(os.path.abspath(root))
-    marker = root / MARKER_DIR / MARKER_FILE
-    if marker.is_file():
-        existing = read_project_id(root)
-        if existing:
-            return existing
-    pid = str(uuid.uuid4())
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(
-        json.dumps({"id": pid, "schema": SCHEMA, "created": time.time()},
-                   ensure_ascii=False, indent=2),
-        encoding="utf-8")
-    return pid
-
-
-def sidecar_dir() -> Path:
-    """Per-user LOCAL dir for path memory that has no shared project_id. Mirrors
-    neuron.config's per-user data location so it sits beside the graph store and
-    never travels to the shared cloud DB."""
-    slug = os.environ.get("NEURON_SLUG", "neuron")
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    else:
-        base = os.environ.get("XDG_DATA_HOME") or os.path.join(
-            os.path.expanduser("~"), ".local", "share")
-    return Path(base) / slug / "path_sidecar"
 
 
 def canonical_ref(file_path: str | os.PathLike, by: str = "",

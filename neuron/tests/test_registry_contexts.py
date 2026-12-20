@@ -117,7 +117,7 @@ def test_a_context_with_a_stored_turn_comes_back_whole(graphs_dir):
 
 @pytest.mark.parametrize("name", [
     "llm creative generation: translating human creative cognition into weight activation patterns",
-    "a:b", "what?", "x" * 41, "../escape",
+    "a:b", "what?", "x" * 41, "../escape", "a__b",   # "__" is "/" in a file name
 ])
 def test_a_new_context_refuses_a_name_that_is_not_a_file_name(graphs_dir, name):
     """2026-11-22 a sentence with a colon became a context: on NTFS the colon

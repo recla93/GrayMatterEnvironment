@@ -96,16 +96,24 @@ def do_repair_links() -> int:
     from neuron import db as _db
     contexts = _contexts()
     total_deleted = 0
+    # Asked once, before this process opens any graph: its own handles would
+    # count as "in use" after the first file it reads.
+    in_use = not _db.REMOTE_TURSO and bool(_db.graphs_in_use(_graphs_dir()))
     for c in contexts:
         path = os.path.join(_graphs_dir(), f"graph_{c.replace('/', '__')}.db")
         if not _db.REMOTE_TURSO and not os.path.exists(path):
             continue
         conn = _db.connect(path)
         try:
-            total = conn.execute("SELECT COUNT(*) FROM links").fetchone()[0]
-            valid = conn.execute("""
+            # A drift link (retired, not loaded) of an old file points at another
+            # context (target_context): not this file's to judge.
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(links)").fetchall()}
+            local = "target_context IS NULL" if "target_context" in cols else "1"
+            total = conn.execute(f"SELECT COUNT(*) FROM links WHERE {local}").fetchone()[0]
+            valid = conn.execute(f"""
                 SELECT COUNT(*) FROM links l
-                WHERE l.source IN (SELECT keyword FROM nodes)
+                WHERE {local}
+                AND l.source IN (SELECT keyword FROM nodes)
                 AND l.target IN (SELECT keyword FROM nodes)
             """).fetchone()[0]
             dangling = total - valid
@@ -113,12 +121,17 @@ def do_repair_links() -> int:
                 print(f"{c}: all {total} links valid")
                 continue
             print(f"{c}: {total} total, {valid} valid, {dangling} dangling ({dangling/total*100:.0f}%)")
-            conn.execute("""
-                DELETE FROM links WHERE source NOT IN (SELECT keyword FROM nodes)
-                OR target NOT IN (SELECT keyword FROM nodes)
+            # A running daemon holds the graph in memory and writes it back.
+            if in_use:
+                print("refused: the graphs are open in another process (the Gray Matter "
+                      "daemon?). Stop it first: gray-matter stop", file=sys.stderr)
+                return 1
+            conn.execute(f"""
+                DELETE FROM links WHERE {local} AND (source NOT IN (SELECT keyword FROM nodes)
+                OR target NOT IN (SELECT keyword FROM nodes))
             """)
             conn.commit()
-            after = conn.execute("SELECT COUNT(*) FROM links").fetchone()[0]
+            after = conn.execute(f"SELECT COUNT(*) FROM links WHERE {local}").fetchone()[0]
             print(f"  Deleted {dangling} dangling links. Remaining: {after}")
             total_deleted += dangling
         finally:

@@ -397,42 +397,6 @@ _bootstrap_domain_keywords()
 _load_domain_signal()
 
 
-def _switch_leaves_a_trail(prev_ctx: str, new_ctx: str, keywords) -> None:
-    """Record what the subject was when the context moved, so the two halves of
-    a session stay reachable from each other.
-
-    The auto-switch relocated the active graph and left nothing behind, so one
-    continuous stretch of work ended up split across two graphs with no link
-    between them — observed 2026-08-17, half a session in `default` and half in
-    `ai`, neither holding the whole thing.
-
-    `CrossLink` is keyword-to-keyword, not context-to-context, which is the
-    better shape anyway: "this concept led to that one" is a fact you can search
-    for, where "these two folders are related" is not. Source is the outgoing
-    context's most salient node — what you were actually working on — and target
-    is this turn's first keyword. Best-effort: a switch must never fail because
-    the trail could not be written.
-    """
-    try:
-        prev_g = _g.get(prev_ctx)
-        # Imported rows (and the seed, when `get()` still warm-started contexts
-        # from it) sit at turn 0; anything the user stored is turn >= 1. "Has
-        # nodes?" let through trails whose source was whatever had been
-        # imported: the first draft of this recorded "you moved from docs/TOOLS
-        # to benchmark" about work nobody had done.
-        mine = [n for n in prev_g.nodes if (getattr(n, "turn", 0) or 0) > 0]
-        if not mine or not keywords:
-            return
-        src = max(mine, key=lambda n: getattr(n, "salience", 0) or 0)
-        _g.add_cross_link(
-            prev_ctx, src.keyword, new_ctx, keywords[0],
-            link_type="evolution", weight="medium",
-            rationale=f"the subject moved from {prev_ctx} to {new_ctx} here",
-        )
-    except Exception as e:  # noqa: BLE001 - a missing trail beats a failed switch
-        log.debug("could not record the cross-context trail: %s", e)
-
-
 def _signal_domain_switch(domain: str, intent: str,
                           keywords=None) -> tuple[bool, "str | None", int]:
     """Domain-hysteresis auto-switch — SHARED by `auto` and `store_turn` (T65).
@@ -459,9 +423,7 @@ def _signal_domain_switch(domain: str, intent: str,
             _domain_signal["domain"] = domain
             _domain_signal["count"] = 1
     if _domain_signal["count"] >= CONTEXT_SWITCH_THRESHOLD:
-        prev_ctx = _g.active
         _g.switch(domain)
-        _switch_leaves_a_trail(prev_ctx, domain, keywords)
         _domain_signal["domain"] = None
         _domain_signal["count"] = 0
         _save_domain_signal()
@@ -1188,13 +1150,12 @@ def _canon_kws(g: "Graph", kws) -> set[str]:
 
 
 def _walk_links(g, start: set, depth: int) -> "tuple[list, set]":
-    """(links crossed, nodes reached, `start` included) going `depth` links away. Drift
-    links are cross-context: surfaced separately at depth>=3."""
+    """(links crossed, nodes reached, `start` included) going `depth` links away."""
     links, reached, current = [], set(start), start
     for _ in range(depth):
         nxt: set[str] = set()
         for lk in g.links:
-            if lk.link_type != "drift" and (lk.source in current) != (lk.target in current):
+            if (lk.source in current) != (lk.target in current):
                 links.append(lk)
                 nxt.add(lk.target if lk.source in current else lk.source)
         current = nxt
@@ -1254,8 +1215,6 @@ def _resolve_context(
             # one level up.
             anc_kws = _canon_kws(ancestor_g, search_kws)
             for lk in ancestor_g.links:
-                if lk.link_type == "drift":
-                    continue
                 if lk.source in anc_kws or lk.target in anc_kws:
                     related_links.append(lk)
                     related_nodes.add(lk.source)
@@ -1267,16 +1226,6 @@ def _resolve_context(
                         inherited_ctx = cname
                         break
                 break
-
-    # E3.2: cross-context drift links surface only on deep queries (depth>=3) —
-    # an opt-in cost. Add those anchored on a searched/related keyword so they get
-    # ranked and rendered next to the normal links (their foreign target is NOT
-    # added to related_nodes, so node ranking is untouched).
-    if depth >= 3:
-        anchor = related_nodes | search_kws
-        for lk in g.drift_links():
-            if lk.source in anchor:
-                related_links.append(lk)
 
     # Rank links
     seen_pairs: set[tuple[str, str]] = set()
@@ -2073,15 +2022,10 @@ async def _tool_get_context(arguments: dict, ctx: str, g) -> list[TextContent]:
     if fmt == "compact":
         # Single-line summary — ideal for system-prompt injection
         parts = []
-        active_ctx = ctx or _g.active
         if related_links_sorted:
             link_strs = []
             for lk in related_links_sorted[:6]:
                 tgt = lk.target
-                if lk.link_type == "drift" and lk.target_context:
-                    tgt_ctx = lk.target_context.rstrip("/")
-                    if tgt_ctx != active_ctx:
-                        tgt = f"{lk.target}@{tgt_ctx}"
                 abbr = LINK_TYPE_ABBR.get(lk.link_type, lk.link_type[:4])
                 link_strs.append(f"{lk.source}-[{abbr}:{lk.weight[0]}]->{tgt}")
             parts.append("links:" + "|".join(link_strs))
@@ -2116,8 +2060,7 @@ async def _tool_get_context(arguments: dict, ctx: str, g) -> list[TextContent]:
     if related_links_sorted:
         lines.append("Links:")
         for lk in related_links_sorted[:10]:
-            tgt = (f"{lk.target}@{lk.target_context}"
-                   if lk.link_type == "drift" else lk.target)
+            tgt = lk.target
             abbr = LINK_TYPE_ABBR.get(lk.link_type, lk.link_type[:4])
             rationale = ""
             if lk.rationale:
@@ -2975,8 +2918,8 @@ def _graph_parts(g, links: list, nodes: list, n_nodes: int) -> list:
 
 def _cross_matches(kws: set) -> list:
     """Close concepts of other contexts, [(context, concept, cosine)]."""
-    # Bridges to OTHER contexts (read-only, E3.5). Drift links are born from an
-    # exact name match, and keywords written as the tool asks (conceptual,
+    # Bridges to OTHER contexts (read-only, E3.5). The retired drift links were
+    # born from an exact name match, and keywords written as the tool asks (conceptual,
     # specific) do not repeat across domains: 191 in `ai` and 144 in `default`,
     # none shared. Here the vector decides similarity, not the string. No link
     # is written: a wrong threshold is fixed with NEURON_CROSS_SIM and the
@@ -3282,8 +3225,10 @@ async def _tool_move_facts(arguments: dict, ctx: str, g) -> list[TextContent]:
         if rep and src.retire(fid, rep["id"], by=dst):
             moved.append(f"{fid}->{rep['id']}")
     if moved:
-        _g.save(names[0])
+        # Target first: a crash between the two saves then leaves a fact in
+        # both graphs, never a source superseded by an id not on disk.
         _g.save(names[1])
+        _g.save(names[0])
     return [TextContent(type="text", text=json.dumps({"moved": moved}))]
 
 

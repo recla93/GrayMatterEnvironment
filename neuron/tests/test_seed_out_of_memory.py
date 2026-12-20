@@ -56,10 +56,10 @@ def test_an_old_seed_copy_goes_and_the_users_work_stays():
         assert cg.recent_episodes("dedup", 1), "l'episodio dell'utente e' sparito"
 
 
-def test_a_link_to_no_node_goes_at_load_a_drift_link_stays():
+def test_a_link_to_no_node_goes_at_load_and_a_drift_link_is_not_loaded():
     """26/11 a copy of nodes between contexts carried 38 links whose ends were
-    never copied. The load drops them and saves; a drift link keeps its far end
-    in another context, so it stays. The node spelled 'Neuron' still matches a
+    never copied. The load drops them and saves. A drift link of an old file
+    (retired 2026-12-20) is not loaded. The node spelled 'Neuron' still matches a
     link on 'neuron'."""
     graphs_dir = tempfile.mkdtemp(prefix="dangling_")
     g = Graph()
@@ -77,4 +77,4 @@ def test_a_link_to_no_node_goes_at_load_a_drift_link_stays():
     for reg in (GraphRegistry(graphs_dir=graphs_dir),   # cleans and saves
                 GraphRegistry(graphs_dir=graphs_dir)):  # reads it back from disk
         pairs = {(lk.source, lk.target) for lk in reg.get("default").links}
-        assert pairs == {("neuron", "pdf"), ("pdf", "spring")}, pairs
+        assert pairs == {("neuron", "pdf")}, pairs

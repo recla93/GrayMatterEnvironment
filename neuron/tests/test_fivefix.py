@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import sys
 import os
-import json
 import tempfile
 
 # ── Mock heavy deps before importing neuron (shared with test_core.py) ────────
@@ -120,22 +119,6 @@ class TestCosineMetric:
         monkeypatch.setattr(search, "_neutral_vecs", [[0.05] * 384])
         assert search._neutral_sim(pack_vector([0.05] * 768)) == 1.0, "not comparable: dropped"
         assert search._neutral_sim(pack_vector([0.05] * 384)) < 1.0
-
-
-# ── cross links survive a corrupt file ─────────────────────────────────────────
-
-def test_a_corrupt_cross_links_file_is_kept_aside(tmp_path):
-    """2026-12-11: an unreadable _cross_links.json loaded as empty, and the
-    next save overwrote it. Now it is moved aside, and a save is atomic."""
-    from neuron.registry import GraphRegistry
-    bad = tmp_path / "_cross_links.json"
-    bad.write_text('[{"source_ctx": "a", ', encoding="utf-8")
-    reg = GraphRegistry(str(tmp_path))
-    assert reg._cross_links == []
-    assert (tmp_path / "_cross_links.json.corrupt").read_text(encoding="utf-8").startswith("[{")
-    reg._save_cross_links()
-    assert json.loads(bad.read_text(encoding="utf-8")) == []
-    assert not list(tmp_path.glob("*.tmp")), "the temp file is renamed, not left behind"
 
 
 # ── accent handling in extraction ─────────────────────────────────────────────

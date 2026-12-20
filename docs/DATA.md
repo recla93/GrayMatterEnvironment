@@ -93,7 +93,7 @@ Stores domain-hysteresis counters (`signal_domain`, `signal_count`).
 | `last_active_turn` | INTEGER | | Turn when last reinforced |
 | `inactive_turns` | INTEGER | | Consecutive turns without activity |
 | `co_activation_count` | INTEGER | `0` | Hebbian reinforcement counter |
-| `target_context` | TEXT | | For drift links: the foreign context |
+| `target_context` | TEXT | | Unused: the far context of the drift links retired on 2026-12-20, kept for old files |
 
 **Indexes:** `idx_links_source` on `source`, `idx_links_target` on `target`, `idx_links_turn` on `created_turn`.
 
@@ -211,7 +211,7 @@ The daemon copies the three stores once a day into `<suite root>/backups/`:
 ```
 gm-graph-backup_2026-09-13/
   gray-matter/  bridges.db
-  neuron/       graph_*.db  _cross_links.json
+  neuron/       graph_*.db
   neurag/       knowledge.db  config.json
 ```
 

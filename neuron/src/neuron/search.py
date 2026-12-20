@@ -892,8 +892,8 @@ def _normalize_domain(domain: str) -> str:
 # Cross-context recall (READ-ONLY)
 # ---------------------------------------------------------------------------
 # Perche' esiste. I contesti erano compartimenti stagni nei fatti, non nelle
-# intenzioni: i drift link nascono solo per OMONIMIA ESATTA fra due grafi
-# caricati (server.py, form_drift_link su `kw, kw`), e keyword scritte bene —
+# intenzioni: i drift link (tolti il 2026-12-20) nascevano solo per OMONIMIA
+# ESATTA fra due grafi caricati, e keyword scritte bene —
 # concettuali, specifiche, come il tool stesso chiede — non si ripetono fra
 # domini. Misurato su uno store reale: 191 keyword in `ai`, 144 in `default`,
 # ZERO in comune. Il canale c'era e non poteva scattare.
@@ -915,7 +915,7 @@ CROSS_ENABLED = os.environ.get(
     "NEURON_CROSS_CONTEXT", "1").strip().lower() not in ("0", "false", "no", "off")
 # Alta di proposito. Il refine-domain usa 0.3, ma quello sceglie fra domini gia'
 # candidati; qui si pesca a strascico in archivi che non c'entrano, e il codice
-# stesso definisce i drift "the noisiest". Meglio due ponti veri che dieci forse.
+# definiva i drift "the noisiest". Meglio due ponti veri che dieci forse.
 CROSS_SIM = float(os.environ.get("NEURON_CROSS_SIM") or _sim(0.55))
 CROSS_TOP_N = int(os.environ.get("NEURON_CROSS_TOP_N", "2"))
 # A concept of another context is shown only when the message is closer to it
