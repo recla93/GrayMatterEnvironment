@@ -333,6 +333,12 @@ def _get_vector(text: str) -> list[float]:
     return [0.0] * VECTOR_DIM
 
 
+def _embedded(nd) -> bool:
+    """The node has a real vector. The zeros _get_vector gives without an embedder
+    are never saved: a saved one is read back as good and never computed again."""
+    return bool(nd.vector) and any(nd.vector)
+
+
 def compute_health(nodes, links, pruned_count: int, turn_count: int) -> dict:
     """Single source of truth for graph health metrics (P1 #8).
 
@@ -1549,7 +1555,8 @@ class Graph:
                     drop_orphans: bool = False,
                     orphan_salience: int = ORPHAN_SALIENCE,
                     orphan_inactive: int = ORPHAN_INACTIVE_TURNS,
-                    max_drop_fraction: "float | None" = 0.2) -> list[dict]:
+                    max_drop_fraction: "float | None" = 0.2,
+                    max_merge_fraction: "float | None" = 0.2) -> list[dict]:
         """Merge near-duplicate nodes (cosine > sim_threshold) into a survivor.
 
         Survivor = shorter keyword (tie -> higher salience). Salience is summed,
@@ -1557,50 +1564,68 @@ class Graph:
         archived into ``self._graveyard`` (recoverable). Nodes whose salience is
         >= protect_salience are never absorbed (preserve what matters). Idempotent:
         a second call after the duplicates are gone is a no-op. Returns a report.
+
+        ``max_merge_fraction``: when more of the graph than this (and more than 10
+        concepts) has a near-duplicate, nothing is merged and the report says so.
         """
-        from itertools import combinations
         report: list[dict] = []
         turn = self.turn_count if turn is None else turn
-        guard = 0
-        merged_any = True
-        while merged_any and guard < 10000:
-            merged_any = False
-            guard += 1
-            nodes = [n for n in self.nodes if n.vector is not None]
-            # Early termination (P1 #7): with <2 candidates no pair can merge, and
-            # if every node is protected nothing is absorbable — skip the whole
-            # O(N^2) pair scan (common on the auto-consolidate / sleep path).
-            if len(nodes) < 2:
-                break
+        pairs = self._near_duplicates(sim_threshold)
+        # A threshold too low for the model merges most of the graph into itself:
+        # 2026-12-20, 0.85 on granite paired 1579 of 1801 real concepts.
+        if max_merge_fraction is not None:
+            names = {n.keyword for p in pairs for n in p[:2]}
+            if len(names) > max(10, max_merge_fraction * len(self.nodes)):
+                report.append({"refused_merge": len(names), "of": len(self.nodes),
+                               "reason": f"{len(names)}/{len(self.nodes)} concepts have a near-duplicate at "
+                                         f"{sim_threshold}: the threshold is too low for this model"})
+                pairs = []
+        # One pass is enough: a merge changes no vector, so no new pair can appear.
+        gone: set[str] = set()
+        for a, b, sim in pairs:
+            if a.keyword in gone or b.keyword in gone:
+                continue
+            if (len(a.keyword), -a.salience) <= (len(b.keyword), -b.salience):
+                survivor, absorbed = a, b
+            else:
+                survivor, absorbed = b, a
             # C2 — trust-aware: un nodo confermato vale salience + trust, quindi
             # un nodo poco saliente ma fidato non viene assorbito/droppato.
-            if protect_salience is not None and all(
-                    n.salience + n.trust >= protect_salience for n in nodes):
-                break
-            found = None
-            for a, b in combinations(nodes, 2):
-                sim = _cos(a.vector, b.vector)
-                if sim <= sim_threshold or distinct_names(a.keyword, b.keyword):
-                    continue
-                if (len(a.keyword), -a.salience) <= (len(b.keyword), -b.salience):
-                    survivor, absorbed = a, b
-                else:
-                    survivor, absorbed = b, a
-                if protect_salience is not None and (
-                        absorbed.salience + absorbed.trust >= protect_salience):
-                    continue
-                found = (survivor, absorbed, sim)
-                break
-            if found:
-                self._merge_into(*found, turn, report)
-                merged_any = True
+            if protect_salience is not None and (
+                    absorbed.salience + absorbed.trust >= protect_salience):
+                continue
+            self._merge_into(survivor, absorbed, sim, turn, report)
+            gone.add(absorbed.keyword)
         if drop_orphans:
             self._drop_orphans(orphan_salience, orphan_inactive, turn, report,
                                max_fraction=max_drop_fraction)
-        if report:
+        if any("kept" in r or "dropped" in r for r in report):
             # merge rewrites node/link identity in bulk -> reconcile on next save
             self.mark_full_rewrite()
         return report
+
+    def _near_duplicates(self, threshold: float) -> list:
+        """(node, node, cosine) above ``threshold``, in node order, the pairs whose
+        names a cosine must not merge left out. Matrix products, a block of rows at
+        a time: in pure Python a graph of 1200 concepts took 57 s a pass (2026-12-20),
+        about the gateway's limit for one call, and it passed again after each merge."""
+        import numpy as np
+        nodes = [n for n in self.nodes if n.vector is not None]
+        if len(nodes) < 2 or threshold >= 1:
+            return []
+        dim = len(nodes[0].vector)
+        nodes = [n for n in nodes if len(n.vector) == dim]
+        m = np.asarray([n.vector for n in nodes], dtype=np.float64)
+        norm = np.linalg.norm(m, axis=1, keepdims=True)
+        m /= np.where(norm == 0, 1.0, norm)
+        out = []
+        for lo in range(0, len(nodes), 512):
+            sims = m[lo:lo + 512] @ m[lo:].T
+            for i, j in zip(*np.nonzero(np.triu(sims, 1) > threshold)):
+                a, b = nodes[lo + i], nodes[lo + j]
+                if not distinct_names(a.keyword, b.keyword):
+                    out.append((a, b, float(sims[i, j])))
+        return out
 
     def _merge_into(self, survivor: Node, absorbed: Node, sim: "float | None",
                     turn: int, report: list[dict]) -> None:
@@ -1619,16 +1644,18 @@ class Graph:
             if lk.target == a:
                 lk.target = s
         # drop self-loops, then dedup links by natural key
-        seen: set = set()
-        uniq: list = []
+        seen: dict = {}
         for lk in self.links:
             if lk.source == lk.target:
                 continue
-            key = self._link_key(lk)
-            if key not in seen:
-                seen.add(key)
-                uniq.append(lk)
-        self.links = uniq
+            kept = seen.setdefault(self._link_key(lk), lk)
+            if kept is not lk:       # two links became one: it keeps the stronger side of each
+                if WEIGHT_ORDER.get(lk.weight, 0) > WEIGHT_ORDER.get(kept.weight, 0):
+                    kept.weight, kept.rationale = lk.weight, lk.rationale or kept.rationale
+                kept.co_activation_count = max(kept.co_activation_count, lk.co_activation_count)
+                kept.last_active_turn = max(kept.last_active_turn, lk.last_active_turn)
+                kept.inactive_turns = min(kept.inactive_turns, lk.inactive_turns)
+        self.links = list(seen.values())
         self._move_concept(a, s)   # the absorbed node's facts follow it (until 6.9 they were deleted)
         self._graveyard.append({
             "keyword": a, "salience": absorbed.salience, "domain": absorbed.domain,
@@ -2146,7 +2173,7 @@ class Graph:
         vec_set = self.nodes if all_rows else [nd for nd in self.nodes
                                                if nd.keyword in self._dirty_vectors]
         if vec_set and write_vectors:
-            conn.executemany(_VEC_UPSERT, [self._vec_row(nd, context) for nd in vec_set])
+            conn.executemany(_VEC_UPSERT, [self._vec_row(nd, context) for nd in vec_set if _embedded(nd)])
 
         link_set = self.links if all_rows else [lk for lk in self.links
                                                 if self._link_key(lk) in self._dirty_links]
@@ -2204,7 +2231,7 @@ class Graph:
             conn.executemany(_NODE_UPSERT, [self._node_row(nd, context) for nd in self.nodes])
             self._write_refs(conn, self.nodes, context)
             if write_vectors:
-                conn.executemany(_VEC_UPSERT, [self._vec_row(nd, context) for nd in self.nodes])
+                conn.executemany(_VEC_UPSERT, [self._vec_row(nd, context) for nd in self.nodes if _embedded(nd)])
         if self.links:
             conn.executemany(_LINK_UPSERT, [self._link_row(lk, context) for lk in self.links])
         mem_kw      = {nd.keyword for nd in self.nodes}
@@ -2216,6 +2243,10 @@ class Graph:
                              [(context, k) for k in stale_nodes])
             conn.executemany("DELETE FROM node_vectors WHERE context=? AND keyword=?",
                              [(context, k) for k in stale_nodes])
+        # The file references of a concept that is gone: a new concept of the same
+        # name took them as its own (2026-12-20). Not by diff: older ones go too.
+        conn.execute("DELETE FROM refs WHERE context=? AND keyword NOT IN "
+                     "(SELECT keyword FROM nodes WHERE context=?)", (context, context))
 
         mem_lk      = {self._link_key(lk) for lk in self.links}
         existing_lk = {(r[0], r[1], r[2]) for r in

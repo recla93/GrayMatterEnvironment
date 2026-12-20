@@ -193,7 +193,7 @@ to the active one).
 | `summary` | — | Top keywords, recent links, health |
 | `export` | — | The whole graph as JSON (concepts, links, facts) |
 | `merge` | `canonical`*, `aliases`* | Fold duplicates into one concept |
-| `consolidate` | `merge` (true), `drop_orphans` (false), `confirm_mass_drop` (false), `sim_threshold` (0.95) | Merge near-duplicates; optionally archive orphans. A drop above 20% is refused without `confirm_mass_drop`; a backup is taken first |
+| `consolidate` | `merge` (true), `drop_orphans` (false), `confirm_mass_drop` (false), `sim_threshold` (measured for the active model) | Merge near-duplicates; optionally archive orphans. A drop above 20% is refused without `confirm_mass_drop`, a merge touching more than 20% always; a backup is taken first |
 
 `*` = required.
 

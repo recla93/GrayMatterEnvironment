@@ -74,7 +74,7 @@ credentials), `--slug NAME`.
 | `neuron console [--watch]` | Read-only graph diagnostics |
 | `neuron doctor` | Diagnose and repair the client registrations |
 | `neuron manage` | Interactive day-to-day graph management |
-| `neuron consolidate [--context C] [--no-merge] [--no-drop-orphans] [--sim-threshold 0.85]` | Merge near-duplicate concepts and archive orphans |
+| `neuron consolidate [--context C] [--no-merge] [--drop-orphans] [--sim-threshold N]` | Merge near-duplicate concepts, after a backup of each graph; `--drop-orphans` also archives the concepts of little weight with no active link. The threshold is the one measured for the active embedding model: a lower one merges different concepts. With the daemon running, the daemon does it |
 | `neuron config` | Read or change Neuron's settings (concepts per graph) |
 | `neuron setup` | Install, update, repair |
 | `neuron register` | Register Neuron in the AI clients |

@@ -5,7 +5,7 @@ Default (no subcommand) runs the MCP stdio server, so existing launchers that ca
   ``neuron init ...``        — client wiring (no heavy server import).
   ``neuron register ...``    — register the MCP server in AI clients (Piano 05 B1).
   ``neuron doctor ...``      — diagnose/repair client registrations (Piano 05 B6).
-  ``neuron consolidate ...`` — merge near-duplicates + archive orphans (E1.4).
+  ``neuron consolidate ...`` — merge near-duplicates, after a backup (E1.4).
   ``neuron setup / manage``  — lifecycle + day-to-day management (ADR-007).
   ``neuron bridge ...``      — expose the stdio server over HTTP (remote connectors).
   ``neuron connect ...``     — connect & test a Turso Cloud DB, then save to .env.
@@ -224,39 +224,67 @@ def _gui_cli(argv) -> int:
 
 
 def _consolidate_cli(argv) -> int:
+    """Every context through the `consolidate` tool: its backup, threshold and
+    limits hold here too (until 2026-12-20 this path had none of them)."""
     import argparse
+    import asyncio
+    import json
     ap = argparse.ArgumentParser(prog="neuron consolidate",
-                                 description="Consolidate the store: merge near-duplicates + archive orphans.")
+                                 description="Merge near-duplicate concepts, after a backup of each graph.")
     ap.add_argument("--context", help="this context only (default: all)")
     ap.add_argument("--no-merge", action="store_true", help="do not merge near-duplicates")
-    ap.add_argument("--no-drop-orphans", action="store_true", help="do not archive orphans")
-    ap.add_argument("--sim-threshold", type=float, default=0.85, help="cosine threshold for merging")
+    ap.add_argument("--drop-orphans", action="store_true",
+                    help="also archive the concepts of little weight with no active link")
+    ap.add_argument("--no-drop-orphans", action="store_true", help=argparse.SUPPRESS)   # the default since 2026-12-20
+    ap.add_argument("--sim-threshold", type=float,
+                    help="cosine threshold for merging (default: the one measured for the active model)")
     args = ap.parse_args(argv)
 
-    from neuron.server import _g  # registry con l'embedder già registrato
-    from neuron import manage
-    # `list_contexts()` only sees lazy-loaded graphs (a fresh process has just
-    # "default"), so enumerate on disk like `manage` does — otherwise contexts
-    # created via `switch` are silently skipped ("default: all" in --help).
+    from neuron import db as _db, manage
+    from neuron.config import graphs_dir
     contexts = [args.context] if args.context else manage._contexts()
-    if not contexts:
-        print("No context to consolidate.")
-        return 0
+    # A running daemon keeps the graphs in memory and would write the old state
+    # back: then it does the work. ponytail: graphs_in_use sees it on Windows only;
+    # elsewhere stop the daemon first, until a lock file says who holds a graph.
+    send = None
+    if _db.graphs_in_use(graphs_dir()):
+        try:
+            from gray_matter.cli import FAST_CONNECT, IPC_TOOL_TIMEOUT, _send_ipc as send
+        except ImportError:
+            send = None
+        if send is None and _db.refuse_while_in_use(graphs_dir()):
+            return 1
 
-    tot_m = tot_d = 0
+    failed = tot_m = tot_d = 0
     for ctx in contexts:
-        g = _g.get(ctx)
-        rep = g.consolidate(
-            sim_threshold=(2.0 if args.no_merge else args.sim_threshold),
-            drop_orphans=not args.no_drop_orphans,
-        )
-        _g.save(ctx)
-        merged = sum(1 for r in rep if "kept" in r)
-        dropped = sum(1 for r in rep if "dropped" in r)
-        tot_m += merged; tot_d += dropped
-        print(f"  {ctx}: merged={merged} dropped={dropped} nodes={len(g.nodes)} links={len(g.links)}")
-    print(f"Totale: merged={tot_m} dropped={tot_d}")
-    return 0
+        call = {"context": ctx, "merge": not args.no_merge, "drop_orphans": args.drop_orphans}
+        if args.sim_threshold is not None:
+            call["sim_threshold"] = args.sim_threshold
+        if send:
+            resp = send({"action": "gm-neuron", "tool": "consolidate", "args": call},
+                        timeout=IPC_TOOL_TIMEOUT, connect_timeout=FAST_CONNECT)
+            text = str(resp.get("result") or f"the graphs are in use and the daemon does not answer: {resp.get('error')}")
+        else:
+            from neuron.server import call_tool
+            text = asyncio.run(call_tool("consolidate", call))[0].text
+        try:
+            rep = json.loads(text)
+            merged, dropped = rep["merged"], rep["dropped"]
+        except (ValueError, KeyError, TypeError):
+            print(f"  {ctx}: {text}", file=sys.stderr)
+            failed += 1
+            continue
+        tot_m += len(merged)
+        tot_d += len(dropped)
+        print(f"  {ctx}: merged={len(merged)} dropped={len(dropped)} nodes={rep['nodes']} links={rep['links']}")
+        for r in merged:
+            print(f"    {r['absorbed']} -> {r['kept']}")
+        for r in rep.get("refused", []):
+            print(f"    refused: {r['reason']}")
+        if rep.get("backup"):
+            print(f"    backup: {rep['backup']}")
+    print(f"Total: merged={tot_m} dropped={tot_d}" + (f", {failed} context(s) failed" if failed else ""))
+    return 1 if failed else 0
 
 
 # --------------------------------------------------------------------------
@@ -285,7 +313,7 @@ COMMANDS: "dict[str, tuple]" = {
     "bridge":      ("neuron.bridge",  "main", "lifecycle",  "Expose the stdio server over HTTP (remote connectors)", False),
     "tunnel":      ("neuron.tunnel",  "main", "lifecycle",  "Public HTTPS via cloudflared (bridge included)", False),
     "manage":      ("neuron.manage",  "main", "maintenance", "Day-to-day graph management", False),
-    "consolidate": (None,             None,   "maintenance", "Merge near-duplicates and archive orphans", False),
+    "consolidate": (None,             None,   "maintenance", "Merge near-duplicate concepts, after a backup", False),
     "repair":      (None,             None,   "lifecycle",  "Clean reinstall of Neuron ONLY: choose whether to wipe the memory, then force-reinstall", False),
     "record-paths":(None,             None,   "lifecycle",  "Record Neuron's source folder (used by the installer)", False),
     "go-standalone":(None,            None,   "lifecycle",  "Leave the GM gateway: Neuron registers directly in your clients (undo with gray-matter register --gateway)", False),

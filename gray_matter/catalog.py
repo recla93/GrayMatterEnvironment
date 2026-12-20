@@ -253,9 +253,9 @@ DOCS: "dict[tuple[str, str], tuple[str, str, str, str]]" = {
         "To look at what Neuron has learned with no risk of changing it.",
     ),
     ("neuron", "consolidate"): (
-        "Pulizia della memoria: fonde i quasi-duplicati e archivia gli orfani.",
+        "Pulizia della memoria: fonde i concetti quasi uguali, dopo un backup.",
         "Ogni tanto, quando il grafo si è riempito di varianti dello stesso concetto ('spring boot' / 'Spring Boot').",
-        "Memory cleanup: merges near-duplicates and archives orphans.",
+        "Memory cleanup: merges near-duplicate concepts, after a backup.",
         "Every so often, when the graph has filled up with variants of the same concept ('spring boot' / 'Spring Boot').",
     ),
     ("neuron", "start"): (

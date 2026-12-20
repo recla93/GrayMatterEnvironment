@@ -87,15 +87,8 @@ def do_export(out: str, context: str) -> int:
 
 
 def do_consolidate(context: "str | None") -> int:
-    contexts = [context] if context else _contexts()
-    for c in contexts:
-        g = _load(c)
-        before = (len(g.nodes), len(g.links))
-        g.consolidate(drop_orphans=True)
-        path = os.path.join(_graphs_dir(), f"graph_{c.replace('/', '__')}.db")
-        g.save_sqlite(path, context=c)
-        print(f"[OK] {c}: {before[0]}->{len(g.nodes)} nodes, {before[1]}->{len(g.links)} links")
-    return 0
+    from neuron.__main__ import _consolidate_cli
+    return _consolidate_cli(["--context", context] if context else [])
 
 
 def do_repair_links() -> int:
@@ -159,7 +152,7 @@ def _menu() -> int:
         print("\n=== Neuron manage ===\n"
               "  1) Overview (contexts, counts, engine)\n"
               "  2) Export a context to JSON\n"
-              "  3) Consolidate (merge near-duplicates, drop orphans)\n"
+              "  3) Consolidate (merge near-duplicates, after a backup)\n"
               "  4) Graph visualizer (HTML)\n"
               "  5) Doctor (health check)\n"
               "  6) HTTP bridge (expose over HTTP for remote connectors)\n"

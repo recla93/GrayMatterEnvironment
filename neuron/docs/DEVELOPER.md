@@ -662,11 +662,12 @@ Neuron keeps the graph small so search stays fast, rather than reaching for an
 approximate-nearest-neighbour index too early.
 
 **Consolidation.** `neuron consolidate` (or the `consolidate` MCP tool) merges
-near-duplicate concepts (cosine > 0.85 from the CLI, 0.95 from the tool, configurable) and archives low-salience
-orphans to a recoverable `_graveyard` table. Enable the automatic pass by setting
+near-duplicate concepts above `CONSOLIDATE_SIM_THRESHOLD` (0.95 on mpnet's scale, carried to the active model's)
+after a file copy of the graph, and refuses when more than 20% of it would be touched. `--drop-orphans` also archives
+low-salience orphans to the `_graveyard` table. The CLI goes through the tool, and through the daemon when it runs. Enable the automatic pass by setting
 `NS_CONSOLIDATE_AUTO=1` — it then runs every 20 turns after a save. Merges are
-salience-aware (`protect_salience`) so important nodes are never absorbed, and
-everything is recoverable from `_graveyard`.
+salience-aware there (`protect_salience`), so important nodes are never absorbed. `_graveyard` keeps
+keyword, salience and domain only: the way back is the file copy in `_backups/`.
 
 **Search cost today.** Vector search is a linear scan: `vector_distance_cos` in
 SQL on the Turso tiers, a Python cosine loop on the plain-sqlite tier. Cost is

@@ -1,6 +1,16 @@
 # Changelog — Neuron
 
 ## Unreleased
+- **`neuron consolidate` and `neuron manage --consolidate` have the tool's protections.** They merged
+  at a fixed 0.85, which on Granite pairs 1579 of 1801 real concepts, archived orphans by default and
+  took no backup. Now both go through the `consolidate` tool, and through the daemon when it runs.
+  Orphans are archived only with `--drop-orphans`.
+- `consolidate` copies the graph before a merge too, and keeps the last three copies
+  (`_backups/<graph>.pre-consolidate-<time>.db`); a merge that would touch more than 20% of the
+  concepts is refused.
+- `consolidate` compares the concepts in one matrix pass instead of one Python pass per merge.
+- A merge keeps the stronger of two links that become one, and the file references of a concept that
+  is gone leave the store with it. A vector made without an embedder is no longer saved as zeros.
 - A standalone install registers in the clients again: it carries the Gray Matter package for the GUI
   and took it for a running gateway, so it refused to register.
 - Windows: `.\install.ps1 --no-gm` installs the tool alone, as documented; without `-EmbedModel`

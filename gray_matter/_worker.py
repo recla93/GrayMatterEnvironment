@@ -114,7 +114,8 @@ def main() -> None:
                 sys.exit(0)
             # ponytail: removed reg._graphs.clear() — it caused L2 race condition
             # (multiple workers clearing + reloading the same DB simultaneously).
-            # The Graph reads from SQLite on every query; no in-memory cache to stale.
+            # So a graph stays in memory for the worker's life, and what another process
+            # writes to its file is not seen: writers go through the daemon (2026-12-20).
             _t0 = time.monotonic()
             handler = app.request_handlers[_mcp_types.CallToolRequest]
             mcp_req = _mcp_types.CallToolRequest(
