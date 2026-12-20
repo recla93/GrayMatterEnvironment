@@ -4,338 +4,326 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gray Matter — Control Center</title>
+<link rel="icon" href="__GM_API_BASE__/logo.png">
 <style>
-  /* tokyo-night, the same palette as Neuron's old control center */
+  /* Every colour of the page lives here, the graph's too: a new look is these
+     lines (test_control_center.py keeps colours out of the rest). */
   :root{
-    --bg:#1a1b26; --panel:#1f2335; --panel2:#24283b; --line:#2f3450;
-    --fg:#c0caf5; --dim:#7f88b0; --accent:#7aa2f7; --ok:#9ece6a;
-    --warn:#e0af68; --err:#f7768e;
-    --c-gm:#7dcfff; --c-neuron:#7aa2f7; --c-neurag:#bb9af7;
-    --mono:"Cascadia Code","Consolas",ui-monospace,monospace;
-    --sans:"Segoe UI",system-ui,-apple-system,sans-serif;
+    --bg:#0a0d11; --panel:#141920; --panel2:#11161c; --raise:#1a222c; --sky:#0c1014;
+    --line:#262f39; --line2:#3a4552; --weave1:#ffffff06; --weave2:#00000040; --shade:#000c;
+    --head:#f1f4f7; --fg:#d7dde4; --dim:#a3aeba; --ink:#06151d;
+    --accent:#58c8f7; --accent2:#8fdcfc; --glow:#2aa9e8; --glow2:#2aa9e855; --brass:#c9a765;
+    --ok:#9be564; --ok2:#16220f; --warn:#ffb454; --err:#ff9a8c;
+    --link:#8fb4c9; --white:#ffffff;
+    --ctx1:#58c8f7; --ctx2:#f0965f; --ctx3:#b9a5f5; --ctx4:#f7768e; --ctx5:#2ad1c0; --ctx6:#8fa8ff;
+    --ctx7:#ff8ad1; --ctx8:#e6edf3; --ctx9:#f5d76e; --ctx10:#7fb8a4;
+    --steel1:#ffffff; --steel2:#c5ced7; --steel3:#76828f; --steel4:#aeb9c4; --steel5:#eef2f5;
+    --mono:"JetBrains Mono","Cascadia Code",Consolas,ui-monospace,monospace;
+    --sans:Saira,Bahnschrift,"Segoe UI",system-ui,-apple-system,sans-serif;
+    color-scheme:dark;
   }
-  *{box-sizing:border-box}
+  *{box-sizing:border-box;scrollbar-color:var(--line2) transparent;scrollbar-width:thin}
+  [hidden]{display:none!important}
   body{margin:0;height:100vh;display:flex;flex-direction:column;overflow:hidden;
-       background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans)}
-  button{font:inherit}
+       background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans)}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:disabled{opacity:.5;cursor:default}
+  a{color:var(--accent)}
+  h1,h2,h3,h4{margin:0;font-weight:600;color:var(--head)}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-  /* --- header: one row, tool status included --- */
-  header{display:flex;align-items:center;gap:10px;padding:8px 16px;flex-wrap:wrap;
-         border-bottom:1px solid var(--line);background:var(--panel)}
-  header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.2px}
-  /* Served by the local http server (see _build_server): the page is not a
-     file:// document, so a relative path to assets/ would 404. */
-  header .logo{height:26px;width:auto;display:block;flex:0 0 auto}
-  header .sub{color:var(--dim);font-size:12px}
-  header .spacer{flex:1}
-  #lang-select{width:auto;background:var(--bg);border:1px solid var(--line);border-radius:4px;
-               color:var(--dim);padding:2px 6px;font-size:11px;cursor:pointer}
-  #lang-select:focus{outline:none;border-color:var(--accent)}
+  /* --- header: carbon weave, the tools, the views, search and language --- */
+  header{position:relative;z-index:20;background-color:var(--panel2);
+         background-image:repeating-linear-gradient(45deg,var(--weave1) 0 2px,transparent 2px 4px),
+                          repeating-linear-gradient(-45deg,var(--weave2) 0 2px,transparent 2px 4px);
+         border-bottom:1px solid var(--line)}
+  .top{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 20px;padding:0 26px}
+  .wordmark{width:156px;flex:none;align-self:center;display:block;margin:8px 0}
+  .wordmark .s1{stop-color:var(--steel1)} .wordmark .s2{stop-color:var(--steel2)}
+  .wordmark .s3{stop-color:var(--steel3)} .wordmark .s4{stop-color:var(--steel4)}
+  .wordmark .s5{stop-color:var(--steel5)}
+  .wordmark .gear{fill:var(--accent);filter:drop-shadow(0 0 6px var(--glow))}
+  #tools,#views{display:flex;flex-wrap:wrap}
+  #views{margin-left:auto}
+  .tab{display:flex;align-items:center;gap:9px;min-height:62px;padding:0 13px;border:0;text-align:left;
+       border-bottom:3px solid transparent;background:none;color:var(--fg);font-weight:500}
+  .tab:hover{color:var(--white)}
+  .tab[aria-current="page"]{border-bottom-color:var(--accent);color:var(--white)}
+  #tools .tab[aria-current="page"]{background:var(--raise)}
+  .tab[aria-expanded="true"]{border-bottom-color:var(--accent);background:var(--panel);color:var(--white)}
+  .tab b{display:block;font-weight:600;font-size:16px;line-height:1.2}
+  .tab small{display:block;font-size:12.5px;line-height:1.3;color:var(--dim);font-weight:400}
+  .ic{flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .led{flex:none;width:9px;height:9px;border-radius:50%;background:var(--line2)}
+  .led.running{background:var(--accent);box-shadow:0 0 9px var(--glow)}
+  .led.sleeping{background:var(--glow)}
+  .led.error{background:var(--err)}
+  .side-tools{display:flex;align-items:center;gap:8px;padding:10px 0}
+  .find{position:relative}
+  .find label{display:flex;align-items:center;gap:9px;height:40px;padding:0 12px;background:var(--bg);
+              border:1px solid var(--line2);border-radius:4px;color:var(--dim)}
+  .find input{width:160px;padding:0;border:0;outline:0;background:none;color:var(--fg)}
+  .find:focus-within label{border-color:var(--accent)}
+  /* narrow: the search is a lens that widens, over the views, while in use */
+  @media (max-width:1399px){
+    .find{width:44px;height:40px}
+    .find label{position:absolute;right:0;top:0;z-index:2;gap:0}
+    .find input{width:0}
+    .find:focus-within label,.find:has(input:not(:placeholder-shown)) label{gap:9px}
+    .find:focus-within input,.find:has(input:not(:placeholder-shown)) input{width:190px}
+  }
+  #lang-select{display:flex;border:1px solid var(--line2);border-radius:4px;overflow:hidden}
+  #lang-select button{height:38px;min-width:40px;border:0;background:none;color:var(--dim);font-weight:600;font-size:14px}
+  #lang-select button[aria-pressed="true"]{background:var(--raise);color:var(--white)}
 
-  /* --- health pills (in the header) --- */
-  .health-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--dim)}
-  .health-item{display:flex;align-items:center;gap:5px;padding:2px 4px 2px 8px;border-radius:12px;
-               background:var(--bg);border:1px solid var(--line)}
-  .health-item .dot{width:7px;height:7px;border-radius:50%;margin:0}
-  .health-item .val{color:var(--fg);font-family:var(--mono);font-size:11px}
-  .health-item.running .dot{background:var(--ok)}
-  .health-item.sleeping .dot{background:var(--accent)}
-  .health-item.stopped .dot,.health-item.unknown .dot{background:var(--dim)}
-  .health-item.error .dot{background:var(--err)}
-  .hb{width:20px;height:20px;border:none;border-radius:50%;cursor:pointer;font-size:10px;line-height:1;
-      display:flex;align-items:center;justify-content:center;background:var(--panel2);color:var(--dim)}
-  .hb:hover{background:var(--accent);color:var(--bg)}
-  .running .hb{color:var(--err)} .stopped .hb,.unknown .hb{color:var(--ok)}
-  .stop-all{padding:2px 10px;border:1px solid var(--err);border-radius:12px;background:transparent;
-            color:var(--err);cursor:pointer;font-size:11px}
-  .stop-all:hover{background:var(--err);color:var(--bg)}
-
-  main{flex:1;display:flex;min-height:0}
-
-  /* --- sidebar: the sections --- */
-  nav{width:236px;flex-shrink:0;border-right:1px solid var(--line);
-      background:var(--panel);overflow-y:auto;padding:10px 0;display:flex;flex-direction:column}
-  nav h2{margin:12px 14px 4px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;
-         color:var(--dim);font-weight:600}
-  .nv{display:grid;grid-template-columns:22px 1fr;column-gap:6px;width:100%;text-align:left;
-      background:none;border:0;cursor:pointer;color:var(--fg);padding:7px 14px;
-      border-left:3px solid transparent}
-  .nv:hover{background:var(--panel2)}
-  .nv[aria-current="true"]{background:var(--panel2);border-left-color:var(--accent)}
-  .nv .ic{color:var(--dim);text-align:center;grid-row:span 2}
-  .nv[aria-current="true"] .ic{color:var(--accent)}
-  .nv .name{font-weight:600;font-size:13px}
-  .nv .meta{font-size:11px;color:var(--dim);line-height:1.3}
-  #cmd-filter{margin:10px 14px 0;width:auto;padding:5px 9px;border-radius:7px}
+  /* --- a tool's menu: every command, by kind, at one click --- */
+  #menu{position:absolute;left:0;right:0;top:100%;display:grid;gap:20px;max-height:76vh;overflow:auto;
+        grid-template-columns:repeat(auto-fit,minmax(195px,1fr));padding:20px 26px 24px;background:var(--panel);
+        border-top:1px solid var(--accent);border-bottom:1px solid var(--line2);
+        box-shadow:0 -1px 14px var(--glow2),0 26px 50px var(--shade)}
+  #menu h2{margin-bottom:5px;padding:0 10px 8px;border-bottom:1px solid var(--line);font-size:14px;color:var(--brass)}
+  #away{position:fixed;inset:0;z-index:-1}
+  .item{display:flex;align-items:center;gap:11px;width:100%;min-height:38px;padding:4px 10px;border:0;border-radius:4px;
+        background:none;text-align:left}
+  .item .ic{color:var(--dim)}
+  .item:hover,.item:focus-visible{background:var(--raise);color:var(--white)}
+  .item:hover .ic{color:var(--accent)}
 
   /* --- body --- */
-  section{flex:1;overflow-y:auto;padding:16px 22px;min-width:0}
-  .intro{color:var(--dim);font-size:13px;margin:0 0 14px;max-width:900px}
-  .intro b{color:var(--fg)}
-  .grp{margin-bottom:16px}
-  /* Group title = a toggle: the state lives in localStorage, so what you put
-     away stays put away. */
-  .grp > h3{margin:0 0 9px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;
-          color:var(--dim);font-weight:600;border-bottom:1px solid var(--line);padding-bottom:5px;
-          cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px}
-  .grp > h3:hover{color:var(--fg)}
-  .grp > h3::before{content:"\25BE";font-size:9px;transition:transform .12s;opacity:.7}
-  .grp.collapsed > h3::before{transform:rotate(-90deg)}
-  .grp.collapsed > h3{margin-bottom:0}
-  .grp.collapsed > *:not(h3){display:none}
-  .grp > h3 .tsub{text-transform:none;letter-spacing:0;font-weight:400;font-size:12px}
-  .grp > h3 .tver{text-transform:none;letter-spacing:0;font-family:var(--mono);font-size:11px;margin-left:auto}
-  .tdot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:0 0 auto}
-  .sub-h{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin:12px 0 6px}
+  #types{flex:none;display:flex;flex-wrap:wrap;gap:4px;padding:0 20px;background:var(--panel2);border-bottom:1px solid var(--line)}
+  #types button{min-height:46px;padding:0 11px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dim);font-weight:500}
+  #types button:hover{color:var(--white)}
+  #types button[aria-pressed="true"]{border-bottom-color:var(--accent);color:var(--white)}
+  #types span{margin-left:4px;font-size:13px;color:var(--dim)}
+  main{position:relative;flex:1;display:flex;min-height:0}
+  #body{flex:1;min-width:0;overflow-y:auto;padding:24px 26px 40px}
+  .page{max-width:1280px;margin:0 auto}
+  .title{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:22px}
+  .title > div:first-child{flex:1 1 320px}
+  .title h1{font-size:26px;line-height:1.2}
+  .title p{margin:4px 0 0;color:var(--dim);max-width:78ch}
+  .ver{font:13.5px var(--mono);color:var(--dim)}
+  .state{display:flex;align-items:center;gap:8px;font-weight:500}
+  .grp{margin-bottom:28px}
+  .grp > h2{display:flex;align-items:center;gap:14px;margin-bottom:13px;font-size:17px;color:var(--brass)}
+  .grp > h2::after{content:"";flex:1;height:1px;background:var(--line)}
+  .sub-h{margin:14px 0 4px;font-weight:600;color:var(--brass);font-size:14px}
+  .hint{font-size:13.5px;color:var(--dim)}
+  .empty{padding:22px 0;color:var(--dim)}
+  .l-cmd{color:var(--accent)} .l-ok{color:var(--ok)} .l-warn{color:var(--warn)} .l-err{color:var(--err)}
 
-  /* one command per row: name on the left, what it does beside it */
-  .cmds{display:flex;flex-direction:column;gap:6px}
-  .cmd{background:var(--panel);border:1px solid var(--line);border-radius:8px;
-       padding:8px 12px;cursor:pointer;transition:border-color .12s;
-       display:grid;grid-template-columns:170px 1fr;column-gap:12px;align-items:baseline}
-  .cmd:hover{border-color:var(--accent)}
-  .cmd[aria-expanded="true"]{border-color:var(--accent);cursor:default}
-  .cmd .n{font-family:var(--mono);font-size:13px;color:var(--accent);cursor:pointer}
-  .cmd .h{font-size:12.5px;color:var(--fg);opacity:.85}
-  .cmd .when,.cmd .form,.cmd .syn{grid-column:1/-1}
-  .badge{font-size:10px;letter-spacing:.04em;border:1px solid var(--line);border-radius:10px;
-         padding:0 7px;margin-left:6px;color:var(--dim);white-space:nowrap;font-family:var(--sans)}
-  .badge.ask{color:var(--warn);border-color:var(--warn)}
-  @media (max-width:700px){.cmd{grid-template-columns:1fr}}
-  /* "When to use it": a side bar sets it apart from the description, since it
-     answers a different question ("is this the one I need right now?"). */
-  .cmd .when{font-size:12.5px;color:var(--dim);margin-top:7px;padding-left:9px;
-             border-left:2px solid var(--line);line-height:1.45}
-  .cmd .when-k{color:var(--accent);font-weight:600}
-  .form{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:10px}
-  .row{display:grid;grid-template-columns:170px 1fr;gap:10px;align-items:start}
-  .row label{font-size:12px;color:var(--fg);font-family:var(--mono);overflow-wrap:anywhere;padding-top:6px}
+  /* --- command cards --- */
+  .cmds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:12px}
+  .cmd{display:flex;gap:13px;min-height:116px;padding:15px;border:1px solid var(--line);border-radius:5px;background:var(--panel);
+       box-shadow:inset 0 1px 0 var(--weave1);text-align:left;transition:border-color .15s,box-shadow .15s,background .15s}
+  .cmd:hover,.cmd:focus-visible,.cmd.sel{border-color:var(--accent);background:var(--raise);box-shadow:0 0 20px var(--glow2)}
+  .cmd .box{flex:none;display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:4px;
+            background:var(--bg);border:1px solid var(--line2);color:var(--fg)}
+  .cmd:hover .box{color:var(--accent2)}
+  .cmd.danger .box{color:var(--err)}
+  .cmd b{display:block;font-weight:600;font-size:16px;line-height:1.3;color:var(--head)}
+  .cmd code{display:block;margin:2px 0 5px;font:12.5px var(--mono);color:var(--dim);overflow-wrap:anywhere}
+  .cmd p{margin:0;font-size:14px;line-height:1.4;color:var(--dim);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .badge{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid var(--warn);border-radius:9px;
+         font:500 11.5px/17px var(--sans);color:var(--warn);white-space:nowrap;vertical-align:1px}
+
+  /* --- the drawer: one command, its options and the exact line --- */
+  #drawer{position:absolute;right:0;top:0;bottom:0;z-index:10;width:min(500px,100%);overflow-y:auto;padding:20px 22px 26px;
+          background:var(--panel);border-left:1px solid var(--accent);box-shadow:-22px 0 50px var(--shade)}
+  #drawer header,.dhead{display:flex;gap:12px;align-items:flex-start}
+  .dhead > div{flex:1}
+  .dhead h2{font-size:21px;line-height:1.25}
+  #drawer .when{margin:12px 0;padding-left:11px;border-left:2px solid var(--brass);color:var(--dim)}
+  #drawer .when b{font-weight:600;color:var(--brass)}
+  #drawer .alert{margin:12px 0;padding:9px 12px;border:1px solid var(--err);border-radius:4px;color:var(--err)}
+  .form,.knobs{display:grid;gap:14px}
+  .row{display:grid;gap:5px}
+  .row label{font:13.5px var(--mono);color:var(--head);overflow-wrap:anywhere}
   .row .req{color:var(--err)}
-  .row .doc{font-size:12px;color:var(--dim);margin-top:3px}
-  .row .doc code{font-family:var(--mono);font-size:11px}
-  input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;
-               color:var(--fg);padding:6px 9px;font:13px var(--mono);width:100%}
-  input:focus,select:focus{outline:none;border-color:var(--accent)}
-  input[type=checkbox]{width:auto;margin:7px 0 0}
-  .knobs{display:grid;gap:12px}
-  .pill{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);
-        border:1px solid var(--warn);border-radius:10px;padding:1px 7px;vertical-align:middle;font-family:var(--sans)}
+  .doc{margin-top:4px;font-size:13.5px;color:var(--dim)}
+  input[type=text],input[type=number],input[type=search],select{width:100%;min-height:40px;padding:0 11px;background:var(--bg);
+        border:1px solid var(--line2);border-radius:4px}
+  .find input[type=search]{min-height:0;padding:0;border:0;background:none;width:160px}
+  @media (max-width:1399px){.find input[type=search]{width:0}}
+  input[type=text]:focus,input[type=number]:focus,input[type=search]:focus,select:focus{border-color:var(--accent)}
+  input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:var(--accent)}
+  input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
+  .pill{padding:0 7px;border:1px solid var(--warn);border-radius:9px;font:500 11.5px/17px var(--sans);color:var(--warn)}
   .kstat{margin-left:6px}
-  /* the exact command the GUI will run, copyable into a terminal */
-  .cline{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line);
-         border-radius:6px;padding:6px 6px 6px 10px;font:12.5px var(--mono);color:var(--ok);overflow-x:auto}
+  .cline{display:flex;align-items:center;gap:9px;padding:6px 6px 6px 12px;background:var(--bg);border:1px solid var(--line2);
+         border-radius:4px;font:13.5px var(--mono);color:var(--ok);overflow-x:auto}
   .cline .pr{color:var(--dim);user-select:none}
-  .cline code{flex:1;white-space:pre}
-  .cline button,.ghost{background:none;border:1px solid var(--line);border-radius:6px;color:var(--dim);
-         padding:3px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
-  .cline button:hover,.ghost:hover{color:var(--fg);border-color:var(--accent)}
-  .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .go{justify-self:start;background:var(--accent);color:var(--bg);border:0;border-radius:6px;
-      padding:7px 18px;font-weight:600;cursor:pointer;font-size:13px}
-  .go:hover{filter:brightness(1.1)}
-  .go:disabled{opacity:.5;cursor:default}
-  .go.small{padding:3px 10px;font-size:11px}
+  .cline code{flex:1;font:inherit;white-space:pre}
+  .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .go{justify-self:start;min-height:42px;padding:0 22px;border:0;border-radius:4px;background:var(--accent);color:var(--ink);font-weight:600}
+  .go:hover:not(:disabled){background:var(--accent2)}
+  .go.small{min-height:34px;padding:0 14px;font-size:14px}
   .go.danger{background:var(--err)}
-  .hint{font-size:12px;color:var(--dim)}
-  details{border:1px dashed var(--line);border-radius:6px;padding:6px 10px}
-  details[open]{display:grid;gap:8px}
-  summary{cursor:pointer;user-select:none}
-  summary:hover{color:var(--fg)}
-  .empty{color:var(--dim);font-size:13px;padding:22px 0}
+  .ghost,.cline button,.bar button{min-height:34px;padding:0 13px;background:var(--raise);border:1px solid var(--line2);border-radius:4px;font-size:14px;white-space:nowrap}
+  .ghost:hover,.cline button:hover,.bar button:hover{border-color:var(--dim);color:var(--white)}
+  .ghost[aria-pressed="true"]{border-color:var(--ok);background:var(--ok2)}
+  .sq{width:36px;padding:0;font-size:18px}
+  summary{cursor:pointer}
 
-  /* --- legend and glossary --- */
-  .legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 18px;font-size:12.5px}
-  .legend div{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:baseline}
-  .legend .sym{font-family:var(--mono);color:var(--accent);text-align:right}
-  .legend .sym.w{font-family:var(--sans);font-weight:600;color:var(--fg)}
-
-  /* --- cards (overview, connections) --- */
-  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
-  .card h4{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+  /* --- status cards, clients, guide --- */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+  .card{padding:15px 17px;background:var(--panel);border:1px solid var(--line);border-radius:5px;box-shadow:inset 0 1px 0 var(--weave1)}
+  .card h4{display:flex;align-items:center;gap:9px;margin-bottom:7px;font-size:16px}
   .card h4 .sp{flex:1}
-  .infra-row{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:12px;flex-wrap:wrap}
-  .infra-row .label{color:var(--dim);min-width:96px}
-  .infra-row .value{color:var(--fg);font-family:var(--mono);word-break:break-all}
-  .infra-row .value.ok{color:var(--ok)} .infra-row .value.warn{color:var(--warn)}
-  .infra-row .value.err{color:var(--err)}
-  .infra-tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;letter-spacing:.04em}
-  .infra-tag.on{background:rgba(158,206,106,.15);color:var(--ok)}
-  .infra-tag.off{background:rgba(127,136,176,.15);color:var(--dim)}
-
-  /* --- MCP clients --- */
-  .clients-grid{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-  .client-item{display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:6px;
-               border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:13px}
-  .client-item input{margin:0}
-  .client-item.absent{opacity:.55}
+  .card .actions{margin-top:10px}
+  .infra-row{display:flex;align-items:baseline;gap:8px;padding:2px 0;font-size:14px}
+  .infra-row .label{min-width:110px;color:var(--dim)}
+  .infra-row .value{flex:1;min-width:0;font-family:var(--mono);font-size:13.5px;overflow-wrap:anywhere}
+  .infra-row .value.ok{color:var(--ok)} .infra-row .value.warn{color:var(--warn)} .infra-row .value.err{color:var(--err)}
+  .infra-tag{color:var(--dim)} .infra-tag.on{color:var(--ok)}
+  .clients-grid{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .client-item{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 12px;background:var(--panel);
+               border:1px solid var(--line2);border-radius:4px;cursor:pointer}
+  .client-item.absent{opacity:.6}
   .client-item.bad{border-color:var(--warn)}
-  .client-item .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
-  .client-item .dot.on{background:var(--ok)}
-  .client-item .dot.warn{background:var(--warn)}
-  .client-problems{margin:6px 0 8px;padding:7px 10px;border-left:3px solid var(--warn);
-                   background:var(--bg);border-radius:4px;font-size:12px;color:var(--dim)}
+  .client-item .dot{width:8px;height:8px;border-radius:50%;background:var(--line2)}
+  .client-item .dot.on{background:var(--ok)} .client-item .dot.warn{background:var(--warn)}
+  .client-problems{margin:8px 0;padding:8px 12px;border-left:2px solid var(--warn);font-size:14px;color:var(--dim)}
   .client-problems b{color:var(--warn)}
-  .client-problems div{margin:2px 0;font-family:var(--mono)}
+  .client-problems div{font-family:var(--mono);font-size:13px}
+  .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px 30px}
+  .legend > div{display:grid;grid-template-columns:120px 1fr;gap:14px;align-items:baseline}
+  .legend .sym{font-weight:600;color:var(--head);text-align:right}
+  .legend .sym.m{font:13.5px var(--mono);color:var(--accent)}
+  .legend svg{justify-self:end;align-self:center}
 
-  /* --- bridges table --- */
-  table.bt{width:100%;border-collapse:collapse;font-size:12.5px}
-  .bt th{text-align:left;color:var(--dim);font-weight:600;font-size:11px;letter-spacing:.06em;
-         text-transform:uppercase;border-bottom:1px solid var(--line);padding:6px 8px}
-  .bt td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
-  .bt td.m{font-family:var(--mono)}
-  .bt td.n{white-space:nowrap;text-align:right;font-family:var(--mono)}
-  .bt td.a{white-space:nowrap;text-align:right}
-  .bt input{padding:3px 6px;font-size:12px}
+  /* --- bridges --- */
+  .bt{width:100%;border-collapse:collapse}
+  .bt th{padding:7px 9px;text-align:left;font-size:13.5px;font-weight:500;color:var(--dim);border-bottom:1px solid var(--line2)}
+  .bt td{padding:9px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .bt .n,.bt .a{text-align:right;white-space:nowrap}
   .bt tr:hover td{background:var(--panel)}
-  .bform{display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:8px;align-items:end}
-  .bform label{font-size:11px;color:var(--dim);display:block;margin-bottom:3px}
-  .pick{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:2px}
-  .pick-item{all:unset;flex-shrink:0;cursor:pointer;padding:3px 6px;border-radius:4px;font-family:var(--mono,monospace);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .pick-item:hover,.pick-item:focus-visible{background:var(--hover,rgba(127,127,127,.15))}
-  @media (max-width:800px){.bform{grid-template-columns:1fr}}
+  .tscroll{overflow-x:auto}
+  .bform{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;align-items:end}
+  .bform label{display:block;margin-bottom:5px;font-weight:500}
+  .pick{max-height:190px;overflow:auto;display:flex;flex-direction:column;padding:7px;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+  .pick-item{flex:none;padding:4px 8px;border:0;border-radius:3px;background:none;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pick-item:hover,.pick-item:focus-visible{background:var(--raise)}
 
-  /* --- migration banner --- */
-  .migration-banner{display:none;padding:8px 16px;border-bottom:1px solid var(--warn);
-                    background:var(--panel2);font-size:13px;color:var(--fg)}
-  .migration-banner.show{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  .migration-banner .icon{color:var(--warn);font-size:16px}
+  /* --- graphs --- */
+  #body.wide{display:flex;flex-direction:column;gap:12px;padding:14px 18px 16px;overflow:hidden}
+  .gtop{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .gtop h1{font-size:23px;margin-right:6px}
+  .gtop > span{flex:1;color:var(--dim)}
+  .gwrap{flex:1;min-height:0;display:flex;gap:12px}
+  #gmenu{flex:0 0 284px;overflow-y:auto;padding:8px 14px 14px;background:var(--panel2);border:1px solid var(--line);border-radius:5px}
+  #gmenu summary{padding:9px 0;border-top:1px solid var(--line);font-weight:600;color:var(--brass)}
+  #gmenu .ghost{margin-top:8px}
+  .ghead{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:var(--head)}
+  .ghead .sq{background:none;border:0;font-size:26px;line-height:1}
+  #gopen{flex:none;width:44px;padding:0;display:flex;align-items:flex-start;justify-content:center;padding-top:12px}
+  .gctx{display:flex;align-items:center;gap:10px;min-height:33px}
+  .gctx button{flex:1;min-width:0;padding:0;border:0;background:none;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gctx button:hover{color:var(--white)}
+  .gctx .sw{flex:none;width:10px;height:10px;border-radius:50%}
+  .gctx .num,.gval{font:13px var(--mono);color:var(--dim)}
+  .gslide{display:block;margin:4px 0 13px;font-size:14px}
+  .gslide span{display:flex;justify-content:space-between;margin-bottom:4px}
+  #gbox{position:relative;flex:1;min-width:0;background:var(--sky);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  #gbox canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  #gbox > input{position:absolute;left:12px;top:12px;width:200px;background:var(--panel)}
+  #gzoom{position:absolute;left:12px;bottom:12px;display:flex;gap:6px}
+  #gnote{position:absolute;left:12px;top:62px;max-width:min(460px,calc(100% - 24px));display:flex;gap:12px;align-items:center;
+         padding:9px 13px;background:var(--panel);border:1px solid var(--ok);border-radius:4px}
+  #gside{position:absolute;right:12px;top:12px;width:min(320px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;
+         padding:15px;background:var(--panel);border:1px solid var(--line2);border-radius:5px;display:grid;gap:10px}
+  #gside h2{font-size:19px;overflow-wrap:anywhere}
+  #gside h3{font-size:14px;color:var(--brass)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips .ghost{min-height:31px;padding:0 10px}
+  .chips .ghost.bridge{border-color:var(--ok)}
+  .gfact{padding-left:10px;border-left:2px solid var(--line2);font-size:14px;overflow-wrap:anywhere}
+  .gfact small{display:block;color:var(--dim);font:12px var(--mono)}
+  @media (max-width:760px){
+    #body.wide{overflow-y:auto}
+    .gwrap{flex:none;flex-direction:column}
+    #gmenu{flex:none;max-height:300px}
+    #gbox{flex:none;height:520px}
+    #gopen{width:100%;padding:8px}
+    .title p{max-width:none}
+  }
+
+  /* --- migration banner, toasts --- */
+  .migration-banner{display:none;flex-wrap:wrap;align-items:center;gap:12px;padding:9px 26px;background:var(--panel);border-bottom:1px solid var(--warn)}
+  .migration-banner.show{display:flex}
   .migration-banner .msg{flex:1;min-width:200px}
-  .migration-banner .msg b{color:var(--warn)}
-  .migration-banner .tool-list{display:flex;gap:6px;flex-wrap:wrap}
-  .migration-banner .tool-pill{display:flex;align-items:center;gap:5px;padding:3px 8px;
-                               border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:12px}
-  .migration-banner .tool-pill .path{color:var(--dim);font-family:var(--mono);font-size:11px}
-  .migration-banner button{background:var(--warn);color:var(--bg);border:0;border-radius:6px;
-                           padding:5px 14px;font-weight:600;cursor:pointer;font-size:12px}
-  .migration-banner .dismiss{background:none;border:1px solid var(--line);color:var(--dim)}
-
-  /* --- Graphs view: Neuron, NeuRAG and the bridges between them --- */
-  .graphs{display:flex;flex-direction:column;gap:8px;height:100%;min-height:460px}
-  .gbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12px;color:var(--dim)}
-  .gbar label{display:flex;align-items:center;gap:5px;cursor:pointer}
-  .gbar input[type=checkbox]{width:auto;margin:0}
-  .gbar input[type=search]{width:220px}
-  .gbar button{background:none;border:1px solid var(--line);border-radius:6px;color:var(--dim);
-               padding:4px 11px;font-size:12px;cursor:pointer}
-  .gbar button:hover{color:var(--fg);border-color:var(--accent)}
-  .gsw{display:inline-block;width:9px;height:9px;border-radius:50%}
-  .gwrap{flex:1;display:flex;gap:10px;min-height:0}
-  #gnet{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px}
-  #gside{width:310px;flex-shrink:0;overflow-y:auto;background:var(--panel);border:1px solid var(--line);
-         border-radius:8px;padding:10px 12px;font-size:12px}
-  #gside h4{margin:0 0 4px;font-size:14px;color:var(--fg);word-break:break-word}
-  #gside .gk{font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-top:10px}
-  .gfact{border-left:2px solid var(--line);padding:2px 8px;margin:6px 0;word-break:break-word}
-  .gfact .gk{margin:0}
-
-  /* --- graph tools --- */
-  .gbtn{background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--dim);
-        padding:4px 11px;font-size:12px;cursor:pointer;transition:all .15s}
-  .gbtn:hover,.gbtn.on{color:var(--fg);border-color:var(--accent)}
-  .gbtn.on{background:rgba(122,162,247,.15)}
-  .gphys{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:12px;color:var(--dim);
-         background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
-  .gphys[hidden],.gbanner[hidden]{display:none}
-  .gleg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:12px;color:var(--dim)}
-  .gleg label{display:flex;align-items:center;gap:5px}
-  .gleg input{width:auto;margin:0}
-  .gleg .gname{cursor:pointer}
-  .gleg .gname:hover{color:var(--fg)}
-  .gleg .gcount{opacity:.6}
-  .gleg .off{opacity:.4}
-  .gphys label{display:flex;align-items:center;gap:7px}
-  .gphys input[type=range]{width:110px;padding:0;accent-color:var(--accent)}
-  .gphys input[type=checkbox]{margin:0}
-  .gval{font-family:var(--mono);color:var(--fg);min-width:26px}
-  .gbanner{background:rgba(158,206,106,.12);border:1px solid var(--ok);border-radius:8px;
-           padding:6px 12px;font-size:12.5px;display:flex;align-items:center;gap:8px}
-  #gside input{margin:2px 0 6px}
-  /* --- toasts --- */
-  #toasts{position:fixed;right:18px;bottom:60px;display:flex;flex-direction:column;gap:8px;z-index:50}
-  .toast{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);
-         border-radius:8px;padding:8px 14px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.35);
-         animation:tin .18s ease-out;transition:opacity .4s,transform .4s;max-width:380px}
-  .toast.ok{border-left-color:var(--ok)} .toast.err{border-left-color:var(--err)} .toast.warn{border-left-color:var(--warn)}
-  .toast.out{opacity:0;transform:translateX(20px)}
-  @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  /* --- a lighter, more modern feel --- */
-  .nv{transition:background .15s,border-color .15s}
-  .cmd{transition:border-color .15s,box-shadow .15s,transform .15s}
-  .cmd:not([aria-expanded="true"]):hover{transform:translateX(2px);box-shadow:0 2px 12px rgba(0,0,0,.25)}
-  .cmd[aria-expanded="true"]{box-shadow:0 4px 22px rgba(0,0,0,.3)}
-  .card{transition:border-color .15s;box-shadow:0 1px 0 rgba(255,255,255,.02) inset}
-  .card:hover{border-color:#3b4261}
-  .go{transition:filter .15s,transform .1s} .go:active{transform:scale(.97)}
-  section::-webkit-scrollbar,nav::-webkit-scrollbar,pre::-webkit-scrollbar,#gside::-webkit-scrollbar{width:9px}
-  section::-webkit-scrollbar-thumb,nav::-webkit-scrollbar-thumb,pre::-webkit-scrollbar-thumb,#gside::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}
+  .migration-banner .msg b,.migration-banner .icon{color:var(--warn)}
+  .migration-banner .tool-list{display:flex;flex-wrap:wrap;gap:8px}
+  .migration-banner .path{margin-left:6px;font:12.5px var(--mono);color:var(--dim)}
+  #toasts{position:fixed;right:18px;bottom:64px;z-index:50;display:flex;flex-direction:column;gap:8px}
+  .toast{max-width:380px;padding:9px 15px;background:var(--raise);border:1px solid var(--accent);border-radius:4px;
+         box-shadow:0 8px 26px var(--shade);transition:opacity .4s}
+  .toast.ok{border-color:var(--ok)} .toast.err{border-color:var(--err)} .toast.warn{border-color:var(--warn)}
+  .toast.out{opacity:0}
+  #server-lost{position:fixed;top:0;left:0;right:0;z-index:999;padding:10px 16px;background:var(--err);color:var(--ink);font-weight:600}
 
   /* --- console --- */
-  footer{height:220px;flex-shrink:0;border-top:1px solid var(--line);
-         background:var(--panel2);display:flex;flex-direction:column}
-  .bar{display:flex;align-items:center;gap:8px;padding:5px 12px;border-bottom:1px solid var(--line)}
-  .bar .t{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);font-weight:600}
+  footer{height:220px;flex:none;display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--line2)}
+  .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 14px}
+  .bar .t{font-weight:600;color:var(--brass)}
   .bar .spacer{flex:1}
-  .bar button{background:none;border:1px solid var(--line);border-radius:6px;color:var(--dim);
-              padding:3px 11px;font-size:12px;cursor:pointer}
-  .bar button:hover{color:var(--fg);border-color:var(--accent)}
-  .run{font-size:11px;color:var(--warn);font-family:var(--mono)}
-  pre{flex:1;margin:0;overflow-y:auto;padding:9px 12px;font:12px/1.55 var(--mono);
-      white-space:pre-wrap;word-break:break-word}
-  .l-cmd{color:var(--accent)} .l-ok{color:var(--ok)} .l-warn{color:var(--warn)}
-  .l-err{color:var(--err)}
-  /* Reply row under the console: shown only while a command runs. */
-  #stdin-bar{border-top:1px solid var(--line);gap:8px}
-  #stdin-bar[hidden]{display:none}
-  #stdin-input{flex:1;font:13px var(--mono)}
-  #btn-send{white-space:nowrap}
-  /* The footer height is FIXED: hiding #log alone left a band of the same
-     height behind, so "collapse the console" collapsed nothing. The line
-     below is what actually collapses it. */
+  .run{font:13px var(--mono);color:var(--warn)}
+  pre{flex:1;margin:0;overflow-y:auto;padding:6px 16px 10px;border-top:1px solid var(--line);font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+  #stdin-bar{border-top:1px solid var(--line)}
+  #stdin-input{flex:1;width:auto;font-family:var(--mono)}
+  /* The footer height is fixed: hiding #log alone would leave an empty band of
+     the same height. The line below is what collapses it. */
   footer.collapsed{height:auto}
-  footer.collapsed #log{display:none}
-  footer.collapsed #stdin-bar{display:none}
-  #btn-console-toggle{min-width:26px}
+  footer.collapsed #log,footer.collapsed #stdin-bar{display:none}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 
-<header>
-  <img class="logo" src="__GM_API_BASE__/logo.png" alt="Gray Matter"
-       onerror="this.style.display='none'">
-  <h1>Gray Matter</h1>
-  <span class="sub" id="hdr-sub">Control Center</span>
-  <span class="spacer"></span>
-  <div class="health-bar" id="health-bar"></div>
-  <select id="lang-select" title="Language / Lingua">
-    <option value="it">IT</option>
-    <option value="en">EN</option>
-  </select>
+<header id="hdr">
+  <div class="top">
+    <svg class="wordmark" role="img" aria-label="Neuron" viewBox="0 -22.7 491.4 115.4">
+    <defs><linearGradient id="steel" x1="0" y1="0" x2="0" y2="70.0" gradientUnits="userSpaceOnUse"><stop offset="0" class="s1"/><stop offset=".38" class="s2"/><stop offset=".52" class="s3"/><stop offset=".62" class="s4"/><stop offset="1" class="s5"/></linearGradient></defs>
+    <path fill="url(#steel)" d="M64.2 0L64.2 70L50.9 70L16 27.5L16 70L0 70L0 0L13.4 0L48.2 42.5L48.2 0ZM138.4 57L138.4 70L84.2 70L84.2 0L137.1 0L137.1 13L100.3 13L100.3 28.2L132.8 28.2L132.8 40.8L100.3 40.8L100.3 57ZM190.1 71.2C180.1 71.2 172.3 68.4 166.7 62.9C161.2 57.4 158.4 49.5 158.4 39.2L158.4 0L174.6 0L174.6 38.6C174.6 51.1 179.8 57.4 190.2 57.4C195.3 57.4 199.1 55.9 201.8 52.8C204.5 49.8 205.8 45.1 205.8 38.6L205.8 0L221.8 0L221.8 39.2C221.8 49.5 219 57.4 213.4 62.9C207.9 68.4 200.1 71.2 190.1 71.2ZM286.4 70L272.9 50.5L272.1 50.5L258 50.5L258 70L241.8 70L241.8 0L272.1 0C278.3 0 283.7 1 288.2 3.1C292.8 5.2 296.3 8.1 298.8 11.9C301.3 15.7 302.5 20.2 302.5 25.4C302.5 30.6 301.2 35.1 298.8 38.8C296.2 42.6 292.7 45.5 288.1 47.5L303.8 70ZM286.1 25.4C286.1 21.5 284.8 18.4 282.3 16.4C279.8 14.2 276.1 13.2 271.2 13.2L258 13.2L258 37.6L271.2 37.6C276.1 37.6 279.8 36.5 282.3 34.4C284.8 32.3 286.1 29.3 286.1 25.4ZM491.4 0L491.4 70L478.1 70L443.2 27.5L443.2 70L427.2 70L427.2 0L440.6 0L475.4 42.5L475.4 0Z"/>
+    <g class="gear"><path fill-rule="evenodd" d="M355.4 -1.6L356.8 -16.0L374.2 -16.0L375.6 -1.6L384.2 2.0L395.3 -7.2L407.7 5.2L398.5 16.3L402.1 24.9L416.5 26.3L416.5 43.7L402.1 45.1L398.5 53.7L407.7 64.8L395.3 77.2L384.2 68.0L375.6 71.6L374.2 86.0L356.8 86.0L355.4 71.6L346.8 68.0L335.7 77.2L323.3 64.8L332.5 53.7L328.9 45.1L314.5 43.7L314.5 26.3L328.9 24.9L332.5 16.3L323.3 5.2L335.7 -7.2L346.8 2.0ZM365.5 14.6a20.4 20.4 0 1 0 0 40.7 20.4 20.4 0 0 0 0-40.7Z"/><circle cx="365.5" cy="35.0" r="7.1"/></g>
+  </svg>
+    <nav id="tools"></nav>
+    <nav id="views"></nav>
+    <div class="side-tools">
+      <div class="find"><label id="find-label">
+        <svg class="ic" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L21 21"/></svg>
+        <input id="cmd-filter" type="search" autocomplete="off" placeholder=" ">
+      </label></div>
+      <div id="lang-select" role="group" aria-label="Lingua / Language">
+        <button data-lang="it">IT</button><button data-lang="en">EN</button>
+      </div>
+    </div>
+  </div>
+  <div id="away" hidden></div>
+  <div id="menu" hidden></div>
 </header>
 
 <div class="migration-banner" id="migration-banner">
-  <span class="icon">&#9888;</span>
+  <span class="icon">⚠</span>
   <span class="msg" id="migration-msg"></span>
   <div class="tool-list" id="migration-tools"></div>
-  <button id="btn-migrate-all"></button>
-  <button id="btn-migrate-dismiss" class="dismiss"></button>
+  <button id="btn-migrate-all" class="go small"></button>
+  <button id="btn-migrate-dismiss" class="ghost"></button>
 </div>
 
+<div id="types" hidden></div>
 <main>
-  <nav>
-    <div id="views"></div>
-    <input id="cmd-filter" type="search" autocomplete="off">
-  </nav>
   <section id="body"><div class="empty" id="loading-msg"></div></section>
+  <aside id="drawer" role="dialog" aria-labelledby="drawer-title" tabindex="-1" hidden></aside>
 </main>
 
 <footer>
   <div class="bar">
-    <button id="btn-console-toggle" title=""></button>
+    <button id="btn-console-toggle" class="sq"></button>
     <span class="t" id="console-title"></span>
     <span class="run" id="running"></span>
     <span class="spacer"></span>
-    <button id="btn-start"></button>
     <button id="btn-stop"></button>
     <button id="btn-copy"></button>
     <button id="btn-clear"></button>
@@ -349,7 +337,6 @@
     <button id="btn-send"></button>
   </div>
 </footer>
-
 <script>
 const API = "__GM_API_BASE__";
 // Capability token: every page the server serves embeds it and sends it back
@@ -357,8 +344,9 @@ const API = "__GM_API_BASE__";
 // (CORS does not block sending), but without the token they are refused
 // before they reach the Api.
 const TOKEN = "__GM_TOKEN__";
-let CATALOG = [], SECTIONS = [], openCmd = null;
-let view = localStorage.getItem("gm_view") || "overview";
+let CATALOG = [], SECTIONS = [], menuOf = null, kind = "all";
+let view = localStorage.getItem("gm_view") || "";
+if (!/^(tool:|(overview|graphs|bridges|guide)$)/.test(view)) view = "tool:gray-matter";
 
 // ── i18n ─────────────────────────────────────────────────────────
 let LANG = localStorage.getItem("gm_lang") || "it";
@@ -383,40 +371,21 @@ const STRINGS = {
     copy_fail: "Copia fallita",
     no_backend: "Non raggiungo il backend",
     retrying: "— riprovo…",
-    nav_status: "Stato",
-    nav_cmds: "Comandi",
-    nav_adv: "Avanzato",
-    nav_help: "Aiuto",
-    view_overview: "Panoramica",
-    view_overview_sub: "stato dei tool e della memoria",
+    view_overview: "Stato",
     view_graphs: "Grafi",
-    view_graphs_sub: "Neuron · NeuRAG · bridge",
-    view_ops_sub: "usare la suite ogni giorno",
-    view_graph_sub: "pulire, archiviare, salvare",
-    view_tools_sub: "installare, riparare, diagnosticare",
-    view_settings_sub: "parametri, modalità, connessioni",
-    view_bridges: "Bridge",
-    view_bridges_sub: "per esperti: memoria ↔ conoscenza",
-    view_guide: "Guida e legenda",
-    view_guide_sub: "simboli e parole usate qui",
-    intro_overview: "Lo stato della suite a colpo d'occhio. <b>Gray Matter</b> è il gateway che i client AI vedono; dietro ci sono <b>Neuron</b> (la memoria delle conversazioni) e <b>NeuRAG</b> (la conoscenza dai documenti). La suite tiene i modelli in memoria: circa 2,5 GB di RAM con il modello predefinito (mpnet), 1,5 GB con MiniLM. Su un PC con meno di 8 GB scegli MiniLM.",
-    intro_ops: "I comandi di tutti i giorni: avviare e fermare i tool, cercare nella conoscenza, aggiungere documenti. Clicca un comando per vedere cosa fa, cosa chiede e il comando esatto che verrà eseguito.",
-    intro_graph: "Tenere in ordine i grafi: unire doppioni, archiviare, rinominare, fare copie di sicurezza. Molti comandi hanno una <b>prova generale</b>: usala prima di quelli che cancellano.",
-    intro_tools: "Installare, registrare nei client AI, riparare e diagnosticare i tool. Se qualcosa non va, parti da <b>doctor</b> del tool interessato.",
-    intro_settings: "Ogni tool ha i suoi parametri, separati: una modifica si salva subito e vale solo per quel tool. In fondo, le connessioni che riguardano tutta la suite (tunnel, bridge HTTP, cloud).",
-    intro_bridges: "Un <b>bridge</b> collega un concetto della memoria (Neuron) a un nodo della conoscenza (NeuRAG): quando parli di uno, Gray Matter ti ricorda l'altro. Nascono da soli; qui puoi crearli, correggerli o toglierli a mano. Il peso dice quanto è forte: cresce quando il bridge viene riconfermato, cala se resta inutilizzato.",
-    intro_guide: "Come si legge il control center, e cosa vogliono dire le parole che usa.",
-    filter_placeholder: "Cerca un comando…",
-    search_title: "Comandi che corrispondono a ",
-    search_none: "Nessun comando trovato.",
-    no_cmds_here: "Nessun comando di questo tool in questa sezione.",
+    view_bridges: "Ponti",
+    view_guide: "Guida",
+    intro_overview: "La suite a colpo d'occhio. Con il modello predefinito (Granite) occupa circa 1 GB di RAM.",
+    intro_bridges: "Un ponte collega un concetto della memoria a un nodo della conoscenza: quando parli di uno, Gray Matter ti ricorda l'altro. Nascono da soli; qui puoi crearli, correggerli o toglierli. Il peso dice quanto è forte il legame.",
+    intro_guide: "I simboli e le parole usate qui.",
+    filter_placeholder: "Cerca un comando",
+    search_title: "Risultati per",
+    search_none: "Nessun comando trovato. Prova con un'altra parola, per esempio «backup».",
     processes_title: "Comandi lanciati da qui",
     server_lost: "Il control center ha perso il suo server (chiuso o fermato da una reinstallazione). Chiudi questa finestra e riapri Gray Matter.",
     br_avail: "Nodi disponibili",
     not_installed_detail: " non è installato.",
     no_commands: " è installato ma non espone nessun comando: quasi sempre è una versione vecchia nel venv. Rilancia l’installer (install.ps1) e riapri.",
-    settings_params: "Parametri",
-    settings_other: "Modalità e servizi",
     settings_hint: "Ogni modifica si salva subito e resta. ↺ riporta il valore di fabbrica.",
     conn_title: "Connessioni (tutta la suite)",
     clients_block: "Client AI collegati (MCP)",
@@ -443,7 +412,6 @@ const STRINGS = {
     btn_link: "Ricollega al gateway",
     btn_confirm: "Conferma: ",
     btn_stop_all: "Ferma tutti",
-    hb_stop_all: "Ferma tutto",
     no_processes: "Nessun comando in corso lanciato da qui.",
     no_tools: "Nessun tool installato.",
     status_not_installed: "non installato",
@@ -465,6 +433,7 @@ const STRINGS = {
     ov_stopped: "fermo",
     ov_unknown: "stato sconosciuto",
     ov_sleeping: "in attesa",
+    ov_paused: "in pausa",
     ov_via_gateway: "gateway (si avvia da solo)",
     ov_install: "Installa ",
     ov_open: "Comandi",
@@ -483,23 +452,14 @@ const STRINGS = {
     migrate_title: " tool installati ma non nel registro GME:",
     btn_migrate_all: "Migra tutti",
     btn_ignore: "Ignora",
-    graphs_neuron: "Concetti (Neuron)",
-    graphs_neurag: "Nodi KB (NeuRAG)",
-    graphs_bridges: "Bridge",
+    graphs_bridges: "Ponti",
     graphs_archived: "Archiviati",
-    graphs_search: "Cerca un nodo…",
+    graphs_search: "Cerca un nodo",
     graphs_reload: "Ricarica",
-    graphs_pick: "Clicca un nodo: un concetto mostra i suoi fatti attivi, un nodo KB il suo percorso, un bridge il motivo.",
     graphs_facts: "Fatti attivi",
-    graphs_no_facts: "Nessun fatto attivo.",
-    graphs_bridge_list: "Bridge",
-    graphs_missing: "Estremo di un bridge che non esiste (più) nello store.",
+    graphs_missing: "Estremo di un ponte che non esiste (più) nello store.",
     graphs_archived_one: "archiviato",
-    graphs_concepts: "concetti",
     graphs_fact_n: "fatti attivi",
-    graphs_kb_nodes: "nodi KB",
-    graphs_bridge_n: "bridge",
-    graphs_lib_fail: "Libreria del grafo non caricata",
     mem_offline: "offline (daemon non attivo)",
     mem_ctx: "Contesto",
     mem_turns: "Turni",
@@ -525,13 +485,13 @@ const STRINGS = {
     cloud_configured: "Configurato",
     cloud_local: "Solo locale",
     cloud_url: "URL",
-    br_add_title: "Nuovo bridge",
+    br_add_title: "Nuovo ponte",
     br_neuron: "Concetto Neuron (o #id di un fatto)",
     br_neurag: "Nodo NeuRAG (nome esatto)",
     br_rationale: "Perché sono collegati",
     br_add: "Aggiungi",
-    br_list: "Bridge salvati",
-    br_filter: "Filtra i bridge…",
+    br_list: "Ponti salvati",
+    br_filter: "Filtra i ponti",
     br_weight: "Peso",
     br_last: "Ultimo uso",
     br_edit: "Modifica",
@@ -539,20 +499,19 @@ const STRINGS = {
     br_cancel: "Annulla",
     br_delete: "Elimina",
     br_confirm_delete: "Sicuro?",
-    br_none: "Nessun bridge.",
+    br_none: "Nessun ponte.",
     br_suggest: "Intendevi: ",
     br_transfer: "Trasferimento locale ↔ cloud",
     graphs_link: "Collega",
-    graphs_link_hint: "Trascina da un concetto (o fatto) di Neuron a un nodo di NeuRAG, o viceversa: nasce un bridge.",
+    graphs_link_hint: "Clicca un concetto di Neuron e poi un nodo di NeuRAG, o viceversa: nasce un ponte.",
     graphs_link_pick: "ora clicca il nodo da collegare.",
-    graphs_link_kb: "Collega a un nodo KB",
-    graphs_link_neuron: "Collega a un concetto Neuron",
-    graphs_link_bad: "Un bridge unisce un concetto o fatto di Neuron a un nodo di NeuRAG.",
-    graphs_new_bridge: "Nuovo bridge",
+    graphs_link_kb: "Collega a un nodo di conoscenza",
+    graphs_link_neuron: "Collega a un concetto",
+    graphs_link_bad: "Un ponte unisce un concetto o fatto di Neuron a un nodo di NeuRAG.",
     graphs_physics: "Fisica",
     graphs_fit: "Centra",
     ph_repulsion: "Repulsione",
-    ph_central: "Confine (gravità al centro)",
+    ph_central: "Gravità al centro",
     ph_spring: "Lunghezza legami",
     ph_stiff: "Rigidità legami",
     ph_live: "Movimento continuo",
@@ -560,17 +519,16 @@ const STRINGS = {
     ph_reset: "Valori iniziali",
     ph_label: "Etichette da N legami",
     ph_font: "Grandezza nomi %",
-    ph_damping: "Attrito (frenata)",
-    ph_hub: "Core Concepts: vicinanza dei collegati %",
+    ph_damping: "Attrito",
+    ph_hub: "Vicinanza ai Core Concept %",
     ph_edgeW: "Spessore legami",
     ph_edgeA: "Luminosità legami %",
     ph_look: "Aspetto",
     ph_size: "Dimensione massima",
     graphs_contexts: "Contesti",
     graphs_all: "Tutti",
-    graphs_solo: "clic sul nome: solo questo contesto",
+    graphs_solo: "Solo questo contesto",
     graphs_hub: "Core Concept",
-    graphs_layout: "disposizione",
     graphs_links_n: "legami",
     gr_archive: "Archivia",
     gr_restore: "Ripristina",
@@ -578,13 +536,33 @@ const STRINGS = {
     gr_rename_ph: "nuovo nome",
     gr_done_reload: "comando avviato, il grafo si ricarica tra poco",
     intro_bridges_short: "Il motivo spiega perché i due sono legati; il peso quanto il legame è forte.",
-    br_saved: "Bridge aggiornato",
-    br_removed: "Bridge eliminato",
-    br_created: "Bridge creato",
+    br_saved: "Ponte aggiornato",
+    br_removed: "Ponte eliminato",
+    br_created: "Ponte creato",
     br_reinforced: "Esisteva già: rinforzato",
-    br_pick_hint: "Sotto ogni campo c'è l'elenco dei nodi che esistono davvero: scrivi per filtrarlo, clicca un nome per sceglierlo. Puoi anche crearli dal Grafo con ⇄ Collega.",
-    legend_title: "Legenda: come si legge una scheda",
+    br_pick_hint: "Sotto ogni campo c'è l'elenco dei nodi che esistono davvero: scrivi per filtrarlo, clicca un nome per sceglierlo. Puoi crearli anche dal grafo, con «Collega».",
+    legend_title: "Come si legge un comando",
     gloss_title: "Glossario",
+    all: "Tutto",
+    close: "Chiudi",
+    danger: "Può cancellare dati. Controlla le opzioni prima di eseguire.",
+    search_n: "comandi trovati in tutti i tool.",
+    role_gray_matter: "Orchestratore",
+    role_neuron: "Memoria",
+    role_neurag: "Conoscenza",
+    about_gray_matter: "Il gateway che i client AI vedono. Dietro ci sono Neuron e NeuRAG.",
+    about_neuron: "La memoria delle conversazioni: fatti, decisioni e concetti collegati.",
+    about_neurag: "La conoscenza presa dai documenti: nodi, chunk e collegamenti.",
+    guide_graph: "Come si legge il grafo",
+    graphs_menu: "Menu del grafo",
+    graphs_menu_open: "Apri il menu del grafo",
+    graphs_menu_close: "Comprimi il menu del grafo",
+    zoom_in: "Ingrandisci",
+    zoom_out: "Rimpicciolisci",
+    graphs_nodes: "nodi",
+    graphs_concept: "Concetto",
+    graphs_kb: "Nodo di conoscenza",
+    graphs_links: "Legami",
   },
   en: {
     loading_catalog: "Loading catalog…",
@@ -606,40 +584,21 @@ const STRINGS = {
     copy_fail: "Copy failed",
     no_backend: "Cannot reach backend",
     retrying: "— retrying…",
-    nav_status: "Status",
-    nav_cmds: "Commands",
-    nav_adv: "Advanced",
-    nav_help: "Help",
-    view_overview: "Overview",
-    view_overview_sub: "tools and memory status",
+    view_overview: "Status",
     view_graphs: "Graphs",
-    view_graphs_sub: "Neuron · NeuRAG · bridges",
-    view_ops_sub: "using the suite every day",
-    view_graph_sub: "clean, archive, back up",
-    view_tools_sub: "install, repair, diagnose",
-    view_settings_sub: "parameters, modes, connections",
     view_bridges: "Bridges",
-    view_bridges_sub: "advanced: memory ↔ knowledge",
-    view_guide: "Guide and legend",
-    view_guide_sub: "symbols and words used here",
-    intro_overview: "The suite at a glance. <b>Gray Matter</b> is the gateway your AI clients see; behind it are <b>Neuron</b> (the memory of your conversations) and <b>NeuRAG</b> (knowledge from your documents). The suite keeps its models in memory: about 2.5 GB of RAM with the default model (mpnet), 1.5 GB with MiniLM. On a PC with less than 8 GB, choose MiniLM.",
-    intro_ops: "Everyday commands: start and stop the tools, search the knowledge, add documents. Click a command to see what it does, what it asks for and the exact command that will run.",
-    intro_graph: "Keeping the graphs tidy: merge duplicates, archive, rename, back up. Many commands have a <b>rehearsal</b>: use it before the ones that delete.",
-    intro_tools: "Install, register in your AI clients, repair and diagnose the tools. If something is wrong, start from the tool's <b>doctor</b>.",
-    intro_settings: "Each tool has its own parameters, kept apart: a change is saved at once and applies to that tool only. At the bottom, the connections that concern the whole suite (tunnel, HTTP bridge, cloud).",
-    intro_bridges: "A <b>bridge</b> links a memory concept (Neuron) to a knowledge node (NeuRAG): when you talk about one, Gray Matter reminds you of the other. They are born on their own; here you can create, correct or remove them by hand. The weight says how strong it is: it grows when the bridge is re-affirmed and fades when it goes unused.",
-    intro_guide: "How to read the control center, and what its words mean.",
-    filter_placeholder: "Find a command…",
-    search_title: "Commands matching ",
-    search_none: "No command found.",
-    no_cmds_here: "No command of this tool in this section.",
+    view_guide: "Guide",
+    intro_overview: "The suite at a glance. With the default model (Granite) it takes about 1 GB of RAM.",
+    intro_bridges: "A bridge links a memory concept to a knowledge node: when you talk about one, Gray Matter reminds you of the other. They are born on their own; here you can create, correct or remove them. The weight says how strong the link is.",
+    intro_guide: "The symbols and words used here.",
+    filter_placeholder: "Find a command",
+    search_title: "Results for",
+    search_none: "No command found. Try another word, such as \"backup\".",
     processes_title: "Commands started from here",
     server_lost: "The control center lost its server (closed, or stopped by a reinstall). Close this window and reopen Gray Matter.",
     br_avail: "Available nodes",
     not_installed_detail: " is not installed.",
     no_commands: " is installed but exposes no commands: usually an outdated venv. Re-run the installer (install.ps1) and reopen.",
-    settings_params: "Parameters",
-    settings_other: "Modes and services",
     settings_hint: "Every change is saved at once and kept. ↺ restores the factory value.",
     conn_title: "Connections (whole suite)",
     clients_block: "Connected AI clients (MCP)",
@@ -666,7 +625,6 @@ const STRINGS = {
     btn_link: "Re-link to gateway",
     btn_confirm: "Confirm: ",
     btn_stop_all: "Stop all",
-    hb_stop_all: "Stop all",
     no_processes: "No command started from here is running.",
     no_tools: "No tools installed.",
     status_not_installed: "not installed",
@@ -688,6 +646,7 @@ const STRINGS = {
     ov_stopped: "stopped",
     ov_unknown: "unknown state",
     ov_sleeping: "idle",
+    ov_paused: "paused",
     ov_via_gateway: "gateway (starts on demand)",
     ov_install: "Install ",
     ov_open: "Commands",
@@ -706,23 +665,14 @@ const STRINGS = {
     migrate_title: " tools installed but not in GME registry:",
     btn_migrate_all: "Migrate all",
     btn_ignore: "Ignore",
-    graphs_neuron: "Concepts (Neuron)",
-    graphs_neurag: "KB nodes (NeuRAG)",
     graphs_bridges: "Bridges",
     graphs_archived: "Archived",
-    graphs_search: "Find a node…",
+    graphs_search: "Find a node",
     graphs_reload: "Reload",
-    graphs_pick: "Click a node: a concept shows its active facts, a KB node its path, a bridge its rationale.",
     graphs_facts: "Active facts",
-    graphs_no_facts: "No active facts.",
-    graphs_bridge_list: "Bridges",
     graphs_missing: "A bridge end that is not (or no longer) in the store.",
     graphs_archived_one: "archived",
-    graphs_concepts: "concepts",
     graphs_fact_n: "active facts",
-    graphs_kb_nodes: "KB nodes",
-    graphs_bridge_n: "bridges",
-    graphs_lib_fail: "Graph library not loaded",
     mem_offline: "offline (daemon not running)",
     mem_ctx: "Context",
     mem_turns: "Turns",
@@ -754,7 +704,7 @@ const STRINGS = {
     br_rationale: "Why they are linked",
     br_add: "Add",
     br_list: "Saved bridges",
-    br_filter: "Filter bridges…",
+    br_filter: "Filter bridges",
     br_weight: "Weight",
     br_last: "Last used",
     br_edit: "Edit",
@@ -766,16 +716,15 @@ const STRINGS = {
     br_suggest: "Did you mean: ",
     br_transfer: "Local ↔ cloud transfer",
     graphs_link: "Link",
-    graphs_link_hint: "Drag from a Neuron concept (or fact) to a NeuRAG node, or the other way round: a bridge is born.",
+    graphs_link_hint: "Click a Neuron concept and then a NeuRAG node, or the other way round: a bridge is born.",
     graphs_link_pick: "now click the node to link.",
-    graphs_link_kb: "Link to a KB node",
-    graphs_link_neuron: "Link to a Neuron concept",
+    graphs_link_kb: "Link to a knowledge node",
+    graphs_link_neuron: "Link to a concept",
     graphs_link_bad: "A bridge joins a Neuron concept or fact to a NeuRAG node.",
-    graphs_new_bridge: "New bridge",
     graphs_physics: "Physics",
     graphs_fit: "Fit",
     ph_repulsion: "Repulsion",
-    ph_central: "Border (center gravity)",
+    ph_central: "Center gravity",
     ph_spring: "Link length",
     ph_stiff: "Link stiffness",
     ph_live: "Keep moving",
@@ -783,17 +732,16 @@ const STRINGS = {
     ph_reset: "Defaults",
     ph_label: "Labels from N links",
     ph_font: "Label size %",
-    ph_damping: "Friction (braking)",
-    ph_hub: "Core Concepts: closeness of linked %",
+    ph_damping: "Friction",
+    ph_hub: "Closeness to Core Concepts %",
     ph_edgeW: "Link width",
     ph_edgeA: "Link brightness %",
     ph_look: "Look",
     ph_size: "Max size",
     graphs_contexts: "Contexts",
     graphs_all: "All",
-    graphs_solo: "click a name: this context only",
+    graphs_solo: "This context only",
     graphs_hub: "Core Concept",
-    graphs_layout: "layout",
     graphs_links_n: "links",
     gr_archive: "Archive",
     gr_restore: "Restore",
@@ -805,23 +753,44 @@ const STRINGS = {
     br_removed: "Bridge deleted",
     br_created: "Bridge created",
     br_reinforced: "It already existed: reinforced",
-    br_pick_hint: "Under each field is the list of nodes that really exist: type to filter it, click a name to pick it. You can also create them from the Graph with ⇄ Link.",
-    legend_title: "Legend: how to read a command",
+    br_pick_hint: "Under each field is the list of nodes that really exist: type to filter it, click a name to pick it. You can also create them from the graph, with \"Link\".",
+    legend_title: "How to read a command",
     gloss_title: "Glossary",
+    all: "All",
+    close: "Close",
+    danger: "It can delete data. Check the options before you run it.",
+    search_n: "commands found across all tools.",
+    role_gray_matter: "Orchestrator",
+    role_neuron: "Memory",
+    role_neurag: "Knowledge",
+    about_gray_matter: "The gateway your AI clients see. Behind it are Neuron and NeuRAG.",
+    about_neuron: "The memory of your conversations: facts, decisions and linked concepts.",
+    about_neurag: "Knowledge taken from your documents: nodes, chunks and links.",
+    guide_graph: "How to read the graph",
+    graphs_menu: "Graph menu",
+    graphs_menu_open: "Open the graph menu",
+    graphs_menu_close: "Collapse the graph menu",
+    zoom_in: "Zoom in",
+    zoom_out: "Zoom out",
+    graphs_nodes: "nodes",
+    graphs_concept: "Concept",
+    graphs_kb: "Knowledge node",
+    graphs_links: "Links",
   },
 };
 
-// [symbol, it, en] — symbols get a mono font, words a bold one.
+// [symbol, it, en] — symbols get a mono font, words a bold one. A symbol that
+// is a word has both languages too.
 const LEGEND = [
   ["*", "Campo obbligatorio: senza, il comando non parte.", "Required field: the command will not start without it."],
-  ["<nome>", "Un valore che scrivi tu (un nome, una cartella, una parola).", "A value you type (a name, a folder, a word)."],
-  ["--opzione", "Un'opzione facoltativa. Se il campo resta vuoto vale il predefinito.", "An optional setting. Left empty, the default applies."],
+  [["<nome>", "<name>"], "Un valore che scrivi tu (un nome, una cartella, una parola).", "A value you type (a name, a folder, a word)."],
+  [["--opzione", "--option"], "Un'opzione facoltativa. Se il campo resta vuoto vale il predefinito.", "An optional setting. Left empty, the default applies."],
   ["☐", "Casella = interruttore: spuntata aggiunge l'opzione al comando.", "Checkbox = a switch: ticked, it adds the option to the command."],
   ["▾ menu", "Scegli fra valori fissi; la spiegazione dice cosa fa ciascuno.", "Pick among fixed values; the explanation says what each does."],
   ["$ …", "Il comando esatto che verrà eseguito: si aggiorna mentre compili, e puoi copiarlo in un terminale.", "The exact command that will run: it updates as you fill in, and you can copy it into a terminal."],
   ["--dry-run", "Prova generale: mostra cosa farebbe senza cambiare niente.", "Rehearsal: shows what it would do without changing anything."],
-  ["fa domande", "Il comando chiede conferme: rispondi nella riga sotto la console.", "The command asks for confirmation: answer in the row under the console."],
-  ["modificato", "Impostazione diversa dal valore di fabbrica (↺ la riporta indietro).", "A setting that differs from its factory value (↺ restores it)."],
+  [["fa domande", "asks questions"], "Il comando chiede conferme: rispondi nella riga sotto la console.", "The command asks for confirmation: answer in the row under the console."],
+  [["modificato", "changed"], "Impostazione diversa dal valore di fabbrica (↺ la riporta indietro).", "A setting that differs from its factory value (↺ restores it)."],
   ["Console", "In basso: l'output dei comandi. Ferma interrompe quello in corso.", "At the bottom: the commands' output. Stop interrupts the running one."],
 ];
 // [term, it, en]
@@ -829,13 +798,13 @@ const GLOSSARY = [
   ["Gray Matter", "Il gateway: l'unico server che i client AI vedono. Smista le richieste a Neuron e NeuRAG e unisce le risposte.", "The gateway: the one server your AI clients see. It routes requests to Neuron and NeuRAG and merges the answers."],
   ["Neuron", "La memoria: ricorda concetti e fatti delle conversazioni, divisi per contesto (progetto).", "The memory: it remembers concepts and facts from conversations, split by context (project)."],
   ["NeuRAG", "La conoscenza: indicizza documenti e codice in nodi, e li ritrova quando servono.", "The knowledge: it indexes documents and code into nodes and finds them when needed."],
-  ["Grafo", "Una rete di nodi collegati da legami. Neuron e NeuRAG hanno ciascuno il proprio.", "A network of nodes connected by links. Neuron and NeuRAG each have their own."],
-  ["Concetto / fatto", "In Neuron: un concetto è una parola chiave; un fatto è una frase ricordata, legata a uno o più concetti.", "In Neuron: a concept is a keyword; a fact is a remembered sentence tied to one or more concepts."],
-  ["Nodo / chunk", "In NeuRAG: un nodo è un argomento; i chunk sono i pezzi di testo dei documenti che gli appartengono.", "In NeuRAG: a node is a topic; chunks are the pieces of document text that belong to it."],
-  ["Bridge", "Un collegamento fra un concetto di Neuron e un nodo di NeuRAG, gestito da Gray Matter.", "A link between a Neuron concept and a NeuRAG node, kept by Gray Matter."],
-  ["Archiviare / parcheggiare", "Togliere un nodo dalle ricerche normali senza cancellarlo: si può sempre riportare indietro.", "Taking a node out of normal searches without deleting it: it can always be brought back."],
+  [["Grafo", "Graph"], "Una rete di nodi collegati da legami. Neuron e NeuRAG hanno ciascuno il proprio.", "A network of nodes connected by links. Neuron and NeuRAG each have their own."],
+  [["Concetto / fatto", "Concept / fact"], "In Neuron: un concetto è una parola chiave; un fatto è una frase ricordata, legata a uno o più concetti.", "In Neuron: a concept is a keyword; a fact is a remembered sentence tied to one or more concepts."],
+  [["Nodo / chunk", "Node / chunk"], "In NeuRAG: un nodo è un argomento; i chunk sono i pezzi di testo dei documenti che gli appartengono.", "In NeuRAG: a node is a topic; chunks are the pieces of document text that belong to it."],
+  [["Ponte", "Bridge"], "Un collegamento fra un concetto di Neuron e un nodo di NeuRAG, gestito da Gray Matter.", "A link between a Neuron concept and a NeuRAG node, kept by Gray Matter."],
+  [["Archiviare / parcheggiare", "Archive / park"], "Togliere un nodo dalle ricerche normali senza cancellarlo: si può sempre riportare indietro.", "Taking a node out of normal searches without deleting it: it can always be brought back."],
   ["Daemon", "Il processo di Gray Matter che resta acceso in background e tiene caldi i tool.", "Gray Matter's process that stays on in the background and keeps the tools warm."],
-  ["Client MCP", "Le app AI (Claude, Cursor, VS Code…) che usano i tool tramite il protocollo MCP.", "The AI apps (Claude, Cursor, VS Code…) that use the tools through the MCP protocol."],
+  [["Client MCP", "MCP client"], "Le app AI (Claude, Cursor, VS Code…) che usano i tool tramite il protocollo MCP.", "The AI apps (Claude, Cursor, VS Code…) that use the tools through the MCP protocol."],
   ["Embedding", "Il modello che trasforma il testo in numeri per trovare le cose simili. Cambiarlo richiede di reindicizzare.", "The model that turns text into numbers to find similar things. Changing it requires reindexing."],
   ["Standalone", "Un tool registrato direttamente nei client, fuori dal gateway.", "A tool registered directly in the clients, outside the gateway."],
 ];
@@ -867,9 +836,7 @@ async function call(method, payload){
 
 function serverLost(){
   if (document.getElementById("server-lost")) return;
-  document.body.prepend(el("div", {id:"server-lost", role:"alert",
-    style:"position:fixed;top:0;left:0;right:0;z-index:999;padding:10px 16px;background:var(--err);color:#fff;font-weight:600"},
-    T("server_lost")));
+  document.body.prepend(el("div", {id:"server-lost", role:"alert"}, T("server_lost")));
 }
 
 function el(tag, attrs = {}, ...kids){
@@ -885,8 +852,56 @@ function el(tag, attrs = {}, ...kids){
   return n;
 }
 
-const TOOLCOL = {"gray-matter": "var(--c-gm)", neuron: "var(--c-neuron)", neurag: "var(--c-neurag)"};
-const tdot = key => el("span", {class:"tdot", style:"background:" + (TOOLCOL[key] || "var(--dim)")});
+// ── icons: the commands' ones are named in catalog.py (UI) ──────────
+const ICONS = {
+  book: "M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14",
+  loop: "M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5",
+  split: "M4 5h6v14H4zM14 5h6v14h-6z",
+  screen: "M3 5h18v11H3zM8 20h8M12 16v4",
+  minus: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12h8",
+  boxx: "M4 4h16v16H4zM9 9l6 6M15 9l-6 6",
+  camera: "M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7",
+  database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  exit: "M10 4H4v16h6M9 12h11M16 8l4 4-4 4",
+  globe: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c4 4 4 14 0 18M12 3c-4 4-4 14 0 18",
+  tree: "M5 4v14h7M5 9h7M13 6h7v5h-7zM13 15h7v5h-7z",
+  pencil: "M4 20l1-5L16 4l4 4L9 19zM14 6l4 4",
+  cut: "M8.5 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M8.5 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M8 8.5L20 17M8 15.5L20 7",
+  drop: "M3 6l7 7 4-4 7 8M21 12v5h-5",
+  addlines: "M4 6h16M4 11h9M4 16h6M17 13v7M13.5 16.5h7",
+  play: "M7 4.5v15l12-7.5z",
+  stop: "M6 6h12v12H6z",
+  gauge: "M4 18a9 9 0 1 1 16 0M12 14l4-5M12 14h.01",
+  pulse: "M3 12h4l3-8 4 16 3-8h4",
+  bars: "M5 20v-7M12 20V4M19 20v-11",
+  shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5",
+  lines: "M4 6h16M4 12h16M4 18h10",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
+  terminal: "M3 5h18v14H3zM7 9l3 3-3 3M13 15h4",
+  up: "M12 20V5M6 11l6-6 6 6",
+  archive: "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
+  layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
+  plug: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
+  link: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
+  unlink: "M14 7l1-1a4 4 0 0 1 6 6l-2 2M10 17l-1 1a4 4 0 0 1-6-6l2-2M4 4l16 16",
+  swap: "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4",
+  cloud: "M7 19a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 10.5 4.3 4.3 0 0 1 17.5 19z",
+  down: "M12 4v11M7 10l5 5 5-5M4 20h16",
+  plus: "M12 5v14M5 12h14",
+  wrench: "M14.5 6a4.5 4.5 0 0 1 5.8-1.3L17.5 7.5l1 2 2.2.2a4.5 4.5 0 0 1-6 4L8 20.5 3.5 16l6.7-6.7A4.5 4.5 0 0 1 14.5 6",
+  sliders: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4",
+  graph: "M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M14 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7 20a2 2 0 1 1-4 0 2 2 0 0 1 4 0M21 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7.3 7.5l3.4 4M16.8 6.6l-3.6 4.8M10.3 14.2L6.6 18.7M13.7 14.2l3.7 3.5",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L21 21",
+  chevron: "M6 9l6 6 6-6"
+};
+const icon = (name, size = 19) => {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+  for (const [k, v] of Object.entries({class: "ic", viewBox: "0 0 24 24", width: size, height: size, "aria-hidden": "true"})) s.setAttribute(k, v);
+  p.setAttribute("d", ICONS[name] || ICONS.terminal);
+  s.append(p);
+  return s;
+};
 
 async function loadCatalog(){
   let res;
@@ -901,155 +916,145 @@ async function loadCatalog(){
   }
   CATALOG = res.envs || [];
   SECTIONS = res.sections || [];
-  // The version in the header: an old number here means a stale venv is
-  // running — the first thing to check when "it does not work".
-  if (res.version) document.getElementById("hdr-sub").textContent = "Control Center · v" + res.version;
   if (res.error) append("[!] " + res.error, "err");
-  // the interpreter path is long: a tooltip, not a header row of its own
-  document.getElementById("hdr-sub").title = res.python || "";
+  closeDrawer();
   renderNav();
   render();
 }
 
-// The sidebar: what you can look at, then what you can do, then the rest.
-function navItems(){
-  const sec = SECTIONS.map(s => ({key: s.key, icon: {ops:"▸", graph:"⚒", tools:"⚙", settings:"≡"}[s.key] || "•",
-                                  name: s.label, meta: T("view_" + s.key + "_sub")}));
-  const v = (key, icon) => ({key, icon, name: T("view_" + key), meta: T("view_" + key + "_sub")});
-  return [[T("nav_status"), [v("overview", "◉"), v("graphs", "⬡")]],
-          [T("nav_cmds"), sec],
-          [T("nav_adv"), [v("bridges", "⇄")]],
-          [T("nav_help"), [v("guide", "?")]]];
-}
+// ── navigation: the tools (each with the menu of its commands) and the views ──
+const kid = env => env.key.replace("-", "_");      // a tool in a string's name
+const toolOf = v => v.startsWith("tool:") ? CATALOG.find(e => e.key === v.slice(5)) : null;
+const query = () => document.getElementById("cmd-filter").value.trim().toLowerCase();
 
 function go(key){
-  view = key; openCmd = null;
+  if (key !== view) kind = "all";
+  view = key; menuOf = null;
   localStorage.setItem("gm_view", key);
   document.getElementById("cmd-filter").value = "";
+  closeDrawer();
   renderNav(); render();
   document.getElementById("body").scrollTop = 0;   // a new view starts at its top
 }
 
 function renderNav(){
-  const nav = document.getElementById("views");
-  nav.replaceChildren();
-  const searching = !!document.getElementById("cmd-filter").value.trim();
-  for (const [title, items] of navItems()){
-    nav.append(el("h2", {}, title));
-    for (const it of items)
-      nav.append(el("button", {class:"nv", "aria-current": String(!searching && view === it.key),
-                               onclick: () => go(it.key)},
-        el("span", {class:"ic"}, it.icon), el("span", {class:"name"}, it.name),
-        el("span", {class:"meta"}, it.meta)));
-  }
+  const here = query() ? "" : view;
+  // Rebuilt on every click: the keyboard focus goes back where it was.
+  const held = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nav : null;
+  document.getElementById("tools").replaceChildren(...CATALOG.map(env => el("button",
+    {class:"tab", "data-nav": "tool:" + env.key, "aria-current": here === "tool:" + env.key ? "page" : null,
+     "aria-expanded": String(menuOf === env.key), title: env.installed ? env.label + " v" + env.version : T("not_installed"),
+     onclick: () => {
+       const open = menuOf === env.key;
+       if (view !== "tool:" + env.key || query()) go("tool:" + env.key);
+       menuOf = open ? null : env.key;
+       renderNav(); }},
+    el("span", {class:"led " + statusOf(env)}), el("span", {}, el("b", {}, env.label), el("small", {}, T("role_" + kid(env)))),
+    icon("chevron", 15))));
+  document.getElementById("views").replaceChildren(...[["overview", "gauge"], ["graphs", "graph"], ["bridges", "link"], ["guide", "lines"]]
+    .map(([key, ic]) => el("button", {class:"tab", "data-nav": key, "aria-current": here === key ? "page" : null,
+                                      onclick: () => go(key)}, icon(ic, 18), T("view_" + key))));
+  if (held) (document.querySelector(`[data-nav="${held}"]`) || document.body).focus();
+
+  const menu = document.getElementById("menu"), env = CATALOG.find(e => e.key === menuOf);
+  menu.hidden = document.getElementById("away").hidden = !env;
+  menu.replaceChildren(...(env ? byKind(env.commands).map(([title, cmds]) => el("div", {}, el("h2", {}, title),
+    ...cmds.map(c => el("button", {class:"item", onclick: () => { menuOf = null; renderNav(); openDrawer(env, c); }},
+      icon(c.icon, 18), c.label)))) : []));
+  if (env && !env.commands.length) menu.append(missing(env));
+}
+
+function byKind(cmds){
+  return SECTIONS.map(s => [s.label, cmds.filter(c => c.section === s.key)]).filter(([, cs]) => cs.length);
 }
 
 function render(){
-  const body = document.getElementById("body");
+  const body = document.getElementById("body"), types = document.getElementById("types"), q = query();
+  const env = !q && toolOf(view);
+  types.hidden = !env;
+  body.className = !q && view === "graphs" ? "wide" : "";
   body.replaceChildren();
-  const q = document.getElementById("cmd-filter").value.trim().toLowerCase();
   if (q) return searchView(body, q);
   if (view === "graphs") return graphsPanel(body);
-  if (view === "bridges") return bridgesView(body);
-  if (view === "guide") return guideView(body);
-  if (SECTIONS.some(s => s.key === view)) return sectionView(body, view);
-  return overviewView(body);
+  const page = el("div", {class: env ? "" : "page"});
+  body.append(page);
+  if (env) return toolView(page, env);
+  if (view === "bridges") return bridgesView(page);
+  if (view === "guide") return guideView(page);
+  return overviewView(page);
 }
 
-const intro = key => el("p", {class:"intro", html: T("intro_" + key)});
+const pageTitle = (title, text, ...right) => el("div", {class:"title"},
+  el("div", {}, el("h1", {}, title), text ? el("p", {}, text) : null), ...right);
+const group = (title, ...kids) => el("section", {class:"grp"}, el("h2", {}, title), ...kids);
+const missing = env => el("div", {class:"hint"}, el("p", {}, env.label + (env.error ? ": " + env.error
+    : T(env.installed ? "no_commands" : "not_installed_detail"))),
+  env.installable ? el("button", {class:"go small", onclick: () => installEnv(env.key)}, T("ov_install") + env.label) : null);
 
-// Card collapsible. The state lives in localStorage by key, not in the DOM:
-// views are rebuilt from scratch, so any state kept in the element is lost.
-function collapsible(card, head, key, closedByDefault){
-  const saved = localStorage.getItem("gm_collapsed_" + key);
-  if (saved === "1" || (saved === null && closedByDefault)) card.classList.add("collapsed");
-  head.addEventListener("click", () => {
-    const now = card.classList.toggle("collapsed");
-    localStorage.setItem("gm_collapsed_" + key, now ? "1" : "0");
-  });
-  card.append(head);
-  return card;
-}
-function groupCard(key, title, bodyEl, closedByDefault){
-  const card = collapsible(el("div", {class:"grp"}), el("h3", {}, title), "grp_" + key, closedByDefault);
-  card.append(bodyEl);
-  return card;
-}
-function toolTitle(env){
-  return [tdot(env.key), env.label, el("span", {class:"tsub"}, "· " + env.subtitle),
-          el("span", {class:"tver"}, env.version ? "v" + env.version : "")];
+// ── a tool: its state, then its commands by kind ────────────────────
+let HEALTH = {};
+const statusOf = env => env.installed ? ((HEALTH[env.key] || {}).status || "unknown") : "off";
+const statusText = st => T("ov_" + (["running", "sleeping", "stopped", "paused"].includes(st) ? st : "unknown"));
+
+function stateBox(env){
+  const st = statusOf(env), h = HEALTH[env.key] || {}, running = st === "running";
+  return [el("span", {class:"ver"}, env.version ? "v" + env.version : ""),
+    el("span", {class:"state"}, el("span", {class:"led " + st}), env.installed ? statusText(st) : T("not_installed")),
+    // A tool the gateway hosts starts and stops with it: no button of its own.
+    !env.installed || h.via === "gateway" || st === "paused" ? null : el("button", {class:"ghost", onclick: async ev => {
+      ev.target.disabled = true; await startStop(env.key, running); setTimeout(() => refreshHealth(true), 1500); }},
+      T(running ? "btn_stop" : "btn_start"))];
 }
 
-function legendBox(){
-  const box = el("div", {class:"legend"});
-  for (const [sym, it, en] of LEGEND)
-    box.append(el("div", {}, el("span", {class:"sym" + (/^[a-z]/i.test(sym) && !sym.startsWith("--") ? " w" : "")}, sym),
-                   el("span", {}, L(it, en))));
-  return box;
-}
-
-// ── command sections: one block per tool, never mixed ───────────────
-function sectionView(body, sec){
-  body.append(intro(sec));
-  body.append(groupCard("legend", T("legend_title"), legendBox(), true));
-  if (sec === "tools") body.append(groupCard("clients", T("clients_block"), clientsBlock()));
-  for (const env of CATALOG){
-    const blk = el("div", {class:"cmds"});
-    body.append(groupCard(sec + ":" + env.key, toolTitle(env), blk));
-    if (!env.installed){
-      blk.append(el("div", {class:"hint"}, env.label + T("not_installed_detail")));
-      if (env.installable) blk.append(el("button", {class:"go small", style:"justify-self:start",
-        onclick: () => installEnv(env.key)}, T("ov_install") + env.label));
-      continue;
-    }
-    if (env.error){ blk.append(el("div", {class:"hint l-err"}, "Catalog error: " + env.error)); continue; }
-    if (!env.commands.length){ blk.append(el("div", {class:"hint"}, env.label + T("no_commands"))); continue; }
-    let cmds = env.commands.filter(c => c.section === sec);
-    if (sec === "settings" && cmds.some(c => c.name === "config")){
-      // A tool's knobs are the heart of its settings: shown open, not behind a card.
-      const knobs = el("div", {class:"knobs"});
-      blk.append(el("div", {class:"sub-h"}, T("settings_params")),
-                 el("div", {class:"hint"}, T("settings_hint")), knobs);
-      configPanel(env, knobs);
-      cmds = cmds.filter(c => c.name !== "config");
-      if (cmds.length) blk.append(el("div", {class:"sub-h"}, T("settings_other")));
-    }
-    if (!cmds.length && sec !== "settings") blk.append(el("div", {class:"hint"}, T("no_cmds_here")));
-    for (const c of cmds) blk.append(commandCard(env, c));
-  }
-  if (sec === "settings"){
-    const cards = el("div", {class:"cards"});
-    body.append(groupCard("connections", T("conn_title"), cards));
-    infraCards(cards);
-  }
+function toolView(body, env){
+  const tabs = [{key: "all", label: T("all")}, ...SECTIONS].map(s =>
+    ({...s, n: env.commands.filter(c => s.key === "all" || c.section === s.key).length})).filter(s => s.n);
+  document.getElementById("types").replaceChildren(...tabs.map(s => el("button", {"aria-pressed": String(kind === s.key),
+    onclick: () => { kind = s.key; render(); }}, s.label, " ", el("span", {}, s.n))));
+  body.append(pageTitle(env.label, T("about_" + kid(env)), el("div", {class:"actions", id:"state"}, ...stateBox(env))));
+  if (!env.commands.length) return body.append(missing(env));
+  for (const [title, cmds] of byKind(env.commands.filter(c => kind === "all" || c.section === kind)))
+    body.append(group(title, el("div", {class:"cmds"}, ...cmds.map(c => commandCard(env, c)))));
 }
 
 function searchView(body, q){
-  body.append(el("p", {class:"intro"}, T("search_title") + "“" + q + "”"));
-  const label = Object.fromEntries(SECTIONS.map(s => [s.key, s.label]));
-  let any = false;
-  for (const env of CATALOG.filter(e => e.installed)){
-    const hits = env.commands.filter(c => [c.name, c.help, c.when, ...c.args.map(a => a.dest + " " + a.doc)]
-      .join(" ").toLowerCase().includes(q));
-    if (!hits.length) continue;
-    any = true;
-    const blk = el("div", {class:"cmds"});
-    for (const c of hits) blk.append(commandCard(env, c, label[c.section]));
-    body.append(groupCard("search:" + env.key, toolTitle(env), blk));
-  }
-  if (!any) body.append(el("div", {class:"empty"}, T("search_none")));
+  const hits = CATALOG.map(env => [env, env.commands.filter(c =>
+    [c.label, c.name, c.help, c.when, ...c.args.map(a => a.dest + " " + a.doc)].join(" ").toLowerCase().includes(q))])
+    .filter(([, cs]) => cs.length);
+  const n = hits.reduce((s, [, cs]) => s + cs.length, 0);
+  body.append(pageTitle(T("search_title") + " «" + q + "»", n ? n + " " + T("search_n") : T("search_none")));
+  for (const [env, cmds] of hits)
+    body.append(group(env.label, el("div", {class:"cmds"}, ...cmds.map(c => commandCard(env, c)))));
 }
 
 function guideView(body){
-  body.append(intro("guide"));
-  body.append(groupCard("guide-legend", T("legend_title"), legendBox()));
-  const g = el("div", {class:"legend"});
-  for (const [term, it, en] of GLOSSARY)
-    g.append(el("div", {}, el("span", {class:"sym w"}, term), el("span", {}, L(it, en))));
-  body.append(groupCard("guide-gloss", T("gloss_title"), g));
+  const dot = (color, r, opacity) => svgEl(`<svg width="40" height="32"><circle cx="20" cy="16" r="${r}" fill="var(${color})" opacity="${opacity || 1}"/></svg>`);
+  const line = (color, dash) => svgEl(`<svg width="40" height="32"><path d="M2 16H38" stroke="var(${color})" stroke-width="2" stroke-dasharray="${dash || ""}"/></svg>`);
+  const rows = (list, mono) => el("div", {class:"legend"}, ...list.map(([key, it, en]) => {
+    const k = Array.isArray(key) ? L(...key) : key;
+    return el("div", {}, k.nodeType ? k : el("span", {class:"sym" + (mono && !/^[a-z]/i.test(k) ? " m" : "")}, k), el("span", {}, L(it, en)));
+  }));
+  body.append(pageTitle(T("view_guide"), T("intro_guide")),
+    group(T("guide_graph"), rows([
+      [dot("--ctx1", 6), "Un concetto della memoria. Ogni contesto ha il suo colore.", "A memory concept. Each context has its own colour."],
+      [dot("--ctx1", 12), "Un Core Concept: fra quelli con più legami del suo contesto.", "A Core Concept: among the most linked of its context."],
+      [dot("--brass", 8), "Un nodo della conoscenza, preso dai documenti.", "A knowledge node, taken from your documents."],
+      [dot("--brass", 8, .35), "Un nodo archiviato: non è cancellato, solo attenuato.", "An archived node: not deleted, only dimmed."],
+      [line("--link"), "Un legame fra due nodi.", "A link between two nodes."],
+      [line("--ok", "6 5"), "Un ponte fra memoria e conoscenza.", "A bridge between memory and knowledge."]])),
+    group(T("legend_title"), rows(LEGEND, true)),
+    group(T("gloss_title"), rows(GLOSSARY)));
 }
+const svgEl = html => { const t = document.createElement("template"); t.innerHTML = html; return t.content.firstChild; };
 
 // ── one command ──────────────────────────────────────────────────────
+function commandCard(env, c){
+  return el("button", {class:"cmd" + (c.danger ? " danger" : ""), "data-cmd": env.key + ":" + c.name, onclick: () => openDrawer(env, c)},
+    el("span", {class:"box"}, icon(c.icon)),
+    el("span", {}, el("b", {}, c.label, c.interactive ? el("span", {class:"badge"}, T("badge_ask")) : null),
+       el("code", {}, env.key + " " + c.name), el("p", {}, c.help || "")));
+}
+
 // What the user would type in a terminal. Mirrors webgui._argv_for: flags,
 // then "--opt value", then positionals, in the parser's order.
 const shq = s => /[\s"'&|<>^;]/.test(s) || s === "" ? '"' + s.replace(/"/g, '\\"') + '"' : s;
@@ -1064,42 +1069,43 @@ function cmdLine(env, c, values, extra){
   if (extra && extra.trim()) out.push(extra.trim());
   return out.join(" ");
 }
-function synopsis(env, c){
-  return [env.key, c.name, ...c.args.map(a => {
-    const name = a.flag || "<" + a.dest + ">";
-    const s = a.is_flag || !a.flag ? name : name + " …";
-    return a.required ? s : "[" + s + "]";
-  })].join(" ");
+
+const SPECIAL = {repair: "repair_hint", uninstall: "uninstall_hint", link: "link_hint", config: "settings_hint"};
+let opener = null;
+
+function closeDrawer(){
+  const d = document.getElementById("drawer");
+  if (d.hidden) return;
+  d.hidden = true;
+  d.replaceChildren();
+  document.querySelectorAll(".cmd.sel").forEach(x => x.classList.remove("sel"));
+  if (opener && opener.isConnected) opener.focus();
+  opener = null;
 }
 
-const SPECIAL = {repair: "repair_hint", uninstall: "uninstall_hint", link: "link_hint"};
+function openDrawer(env, c){
+  const d = document.getElementById("drawer"), card = document.querySelector(`[data-cmd="${env.key}:${c.name}"]`);
+  document.querySelectorAll(".cmd.sel").forEach(x => x.classList.remove("sel"));
+  if (card) card.classList.add("sel");
+  opener = card || document.querySelector(`[data-nav="tool:${env.key}"]`);
+  d.replaceChildren(...[el("div", {class:"dhead"},
+      el("div", {}, el("h2", {id:"drawer-title"}, c.label), el("div", {class:"ver"}, env.key + " " + c.name)),
+      el("button", {class:"ghost sq", "aria-label": T("close"), title: T("close"), onclick: closeDrawer}, "×")),
+    el("p", {}, c.help || ""),
+    c.when ? el("div", {class:"when"}, el("b", {}, T("when_label")), c.when) : null,
+    c.danger && !SPECIAL[c.name] ? el("div", {class:"alert"}, T("danger")) : null,
+    commandForm(env, c)].filter(Boolean));
+  d.hidden = false; d.scrollTop = 0;
+  d.focus();
+}
 
-function commandCard(env, c, badge){
-  const id = env.key + ":" + c.name;
-  const open = openCmd === id;
-  const toggle = () => { openCmd = open ? null : id; render(); };
-  const card = el("div", {class:"cmd", "aria-expanded": String(open), title: open ? null : "$ " + synopsis(env, c),
-                          onclick: (ev) => { if (!open) toggle(); }},
-    el("div", {class:"n", onclick: (ev) => { if (open){ ev.stopPropagation(); toggle(); } }}, c.name),
-    el("div", {class:"h"}, c.help || "",
-       c.interactive ? el("span", {class:"badge ask"}, T("badge_ask")) : null,
-       badge ? el("span", {class:"badge"}, badge) : null));
-  if (!open) return card;
-
-  // "When to use it" only on an open card: closed, the list must stay
-  // scannable; open is when one wonders "is this the right one now?".
-  if (c.when) card.append(el("div", {class:"when"}, el("span", {class:"when-k"}, T("when_label")), c.when));
-
+function commandForm(env, c){
   // config, repair, uninstall and link are panels, not generic forms.
-  if (c.name === "config" || SPECIAL[c.name]){
-    const panel = el("div", {class:"form"});
+  if (SPECIAL[c.name]){
     const box = el("div", {class:"knobs"});
-    panel.append(el("div", {class:"hint"}, T(SPECIAL[c.name] || "settings_hint")), box);
     ({config: configPanel, repair: repairPanel, uninstall: uninstallPanel, link: linkPanel})[c.name](env, box);
-    card.append(panel);
-    return card;
+    return el("div", {class:"form"}, el("div", {class:"hint"}, T(SPECIAL[c.name])), box);
   }
-
   const form = el("div", {class:"form"});
   const inputs = {};
   const line = el("code");
@@ -1130,7 +1136,7 @@ function commandCard(env, c, badge){
   extra.addEventListener("input", refresh);
   form.append(el("details", {}, el("summary", {class:"hint"}, T("expert_args")), extra));
   if (!c.args.length) form.append(el("div", {class:"hint"}, T("no_params_hint")));
-  if (c.interactive) form.append(el("div", {class:"hint", style:"color:var(--warn)"}, T("interactive_hint")));
+  if (c.interactive) form.append(el("div", {class:"hint l-warn"}, T("interactive_hint")));
 
   const copyBtn = el("button", {}, T("btn_copy"));
   copyBtn.addEventListener("click", async () => {
@@ -1139,12 +1145,10 @@ function commandCard(env, c, badge){
     setTimeout(() => { copyBtn.textContent = T("btn_copy"); }, 1400);
   });
   form.append(el("div", {class:"hint"}, T("cmd_line_hint")),
-              el("div", {class:"cline"}, el("span", {class:"pr"}, "$"), line, copyBtn));
-  form.append(el("div", {class:"actions"},
-    el("button", {class:"go", onclick: () => runCmd(env.key, c, inputs, extra.value)}, T("btn_run"))));
+              el("div", {class:"cline"}, el("span", {class:"pr"}, "$"), line, copyBtn),
+              el("button", {class:"go" + (c.danger ? " danger" : ""), onclick: () => runCmd(env.key, c, inputs, extra.value)}, T("btn_run")));
   refresh();
-  card.append(form);
-  return card;
+  return form;
 }
 
 // --- pannello Ripara (reinstall pulito) ---------------------------------
@@ -1171,7 +1175,7 @@ async function repairPanel(env, container){
     return;
   }
   container.append(el("div", {class:"hint"},
-    "Ambito: " + (r.scope || env.key) + " — reinstall: " + (r.reinstall || "?")));
+    L("Ambito: ", "Scope: ") + (r.scope || env.key) + " — reinstall: " + (r.reinstall || "?")));
   const checks = {};
   for (const t of (r.targets || [])){
     const cb = el("input", {type:"checkbox", id:"w_"+t.key});
@@ -1179,12 +1183,12 @@ async function repairPanel(env, container){
     checks[t.key] = cb;
     container.append(el("div", {class:"row"},
       el("label", {for:"w_"+t.key}, t.label,
-         t.exists ? "" : el("span", {class:"hint"}, " (assente)")),
+         t.exists ? "" : el("span", {class:"hint"}, L(" (assente)", " (missing)"))),
       el("div", {}, cb, el("div", {class:"hint"}, t.path))));
   }
   if (!r.installer)
     container.append(el("div", {class:"hint", style:"color:var(--warn)"},
-      "⚠ Installer non raggiungibile da qui: farò `pip --force-reinstall` dai sorgenti (se presenti)."));
+      L("⚠ Installer non raggiungibile da qui: farò `pip --force-reinstall` dai sorgenti (se presenti).", "⚠ The installer cannot be reached from here: `pip --force-reinstall` from the sources will run (if present).")));
   let armed = false;
   const btn = el("button", {class:"go"}, T("btn_repair"));
   btn.addEventListener("click", async () => {
@@ -1222,7 +1226,7 @@ async function uninstallPanel(env, container){
     container.append(el("div", {class:"hint"}, (r && r.error) || T("no_uninstall")));
     return;
   }
-  container.append(el("div", {class:"hint"}, "Ambito: " + (r.scope || env.key)));
+  container.append(el("div", {class:"hint"}, L("Ambito: ", "Scope: ") + (r.scope || env.key)));
   const checks = {};
   for (const t of (r.targets || [])){
     // Only the venv is a real choice. Hooks and code are removed by every
@@ -1239,7 +1243,7 @@ async function uninstallPanel(env, container){
       : (LANG === "en" ? " — always removed" : " — sempre rimosso");
     container.append(el("div", {class:"row"},
       el("label", {for:"ut_"+t.key}, t.label, note,
-         t.exists ? "" : el("span", {class:"hint"}, " (assente)")),
+         t.exists ? "" : el("span", {class:"hint"}, L(" (assente)", " (missing)"))),
       el("div", {}, cb, el("div", {class:"hint"}, t.path))));
   }
   const dataChecks = {};
@@ -1249,7 +1253,7 @@ async function uninstallPanel(env, container){
     dataChecks[d.key] = cb;
     container.append(el("div", {class:"row"},
       el("label", {for:"ud_"+d.key}, d.name,
-         d.exists ? "" : el("span", {class:"hint"}, " (assente)")),
+         d.exists ? "" : el("span", {class:"hint"}, L(" (assente)", " (missing)"))),
       el("div", {}, cb, el("div", {class:"hint"}, d.path))));
   }
   const purgeCb = el("input", {type:"checkbox", id:"upurge"});
@@ -1492,6 +1496,12 @@ async function installEnv(key){
 }
 
 function append(line, tag){
+  // A command or an error opens the console. The line says so, not the list of what
+  // is running: a fast command ends between two polls and was never in it.
+  if ((tag === "cmd" || tag === "err") && localStorage.getItem("gm_console_collapsed") !== "0"){
+    localStorage.setItem("gm_console_collapsed", "0");
+    applyConsoleCollapsed();
+  }
   const log = document.getElementById("log");
   const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   log.append(el("div", {class: tag ? "l-" + tag : ""}, line));
@@ -1499,7 +1509,6 @@ function append(line, tag){
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
-document.getElementById("btn-start").addEventListener("click", () => call("run", {tool:"gray-matter", command:"start", args:{}}));
 document.getElementById("btn-stop").addEventListener("click", () => call("stop", {}));
 
 // Answer to an interactive command: Enter or the button. The field is cleared
@@ -1523,14 +1532,14 @@ document.getElementById("btn-clear").addEventListener("click", async () => {
 // Collapsible console. The bar with Start/Stop ALWAYS stays: closing the
 // console must remove the noise, not the controls.
 function applyConsoleCollapsed(){
-  const off = localStorage.getItem("gm_console_collapsed") === "1";
+  const off = localStorage.getItem("gm_console_collapsed") !== "0";      // closed until a command runs
   document.querySelector("footer").classList.toggle("collapsed", off);
   const b = document.getElementById("btn-console-toggle");
   b.textContent = off ? "▴" : "▾";
-  b.title = T(off ? "console_expand" : "console_collapse");
+  b.title = b.ariaLabel = T(off ? "console_expand" : "console_collapse");
 }
 document.getElementById("btn-console-toggle").addEventListener("click", () => {
-  const off = localStorage.getItem("gm_console_collapsed") === "1";
+  const off = localStorage.getItem("gm_console_collapsed") !== "0";
   localStorage.setItem("gm_console_collapsed", off ? "0" : "1");
   applyConsoleCollapsed();
 });
@@ -1565,7 +1574,6 @@ document.getElementById("btn-copy").addEventListener("click", async () => {
   setTimeout(() => { btn.textContent = T("btn_copy"); }, 1500);
 });
 
-let wasRunning = false;
 async function poll(){
   try{
     const r = await call("poll_log");
@@ -1573,12 +1581,6 @@ async function poll(){
     const running = Object.values(r.running || {});
     document.getElementById("running").textContent =
       running.length ? "▶ " + running.join(", ") : "";
-    // A command just started: open the console, that is where its output goes.
-    if (running.length && !wasRunning && localStorage.getItem("gm_console_collapsed") === "1"){
-      localStorage.setItem("gm_console_collapsed", "0");
-      applyConsoleCollapsed();
-    }
-    wasRunning = running.length > 0;
     // The reply row exists only while a command runs.
     const bar = document.getElementById("stdin-bar");
     const wasHidden = bar.hidden;
@@ -1640,6 +1642,9 @@ async function infraCards(container){
   container.append(cCard);
 }
 
+// A paused tool (GM_WITH_NEURAG) is the user's choice, not a fault.
+const isPaused = r => /paused/i.test((r && r.error) || "");
+
 // Real numbers from both knowledge tools, through the daemon's warm workers
 // (IPC, no subprocess). Neuron answers with text, NeuRAG with JSON.
 async function memCard(container){
@@ -1663,7 +1668,8 @@ async function memCard(container){
     irow(c, T("mem_topics"), r.nodes ?? "?");
     irow(c, T("mem_chunks"), r.chunks ?? "?");
     if (r.embedder) irow(c, T("mem_embedder"), `${r.embedder} (${r.embedding_dim ?? "?"}d)`);
-  } else irow(c, "", T("mem_offline"), "warn");
+  } else if (isPaused(mem.neurag)) c.append(el("div", {class:"hint"}, T("ov_paused")));
+  else irow(c, "", T("mem_offline"), "warn");
 }
 
 // Parse the formatted text `neuron status` returns. The worker renders it
@@ -1687,70 +1693,46 @@ function parseNeuronStats(raw){
 const startStop = (key, running) => call("run", {tool: key, command: running ? "stop" : "start", args: {}});
 
 async function overviewView(body){
-  body.append(intro("overview"));
-  const tools = el("div", {class:"cards"});
-  body.append(groupCard("ov-tools", T("envs_title"), tools));
-  let health = {};
-  try { const h = await call("health_state"); for (const t of (h.tools || [])) health[t.key] = t; } catch(e){}
+  const tools = el("div", {class:"cards"}), more = el("div", {class:"cards"}), conn = el("div", {class:"cards"});
+  body.append(pageTitle(T("view_overview"), T("intro_overview")), group(T("envs_title"), tools), group(T("ov_activity"), more),
+              group(T("clients_block"), clientsBlock()), group(T("conn_title"), conn));
+  memCard(more);
+  const pbox = el("div");
+  more.append(el("div", {class:"card"}, el("h4", {}, T("processes_title")), pbox));
+  processPanel(pbox);
+  infraCards(conn);
+  if (!Object.keys(HEALTH).length) await refreshHealth(true);
   if (!tools.isConnected) return;
   for (const env of CATALOG){
-    const h = health[env.key] || {};
-    const st = env.installed ? (h.status || "unknown") : "off";
-    const c = card("", tdot(env.key), el("span", {}, env.label), el("span", {class:"sp"}),
-                   el("span", {class:"hint"}, env.installed ? T("ov_" + (["running", "sleeping", "stopped"].includes(st) ? st : "unknown")) : T("not_installed")));
-    c.append(el("div", {class:"hint", style:"margin-bottom:6px"}, env.subtitle));
+    const h = HEALTH[env.key] || {}, st = statusOf(env);
+    const c = card("", el("span", {class:"led " + st}), el("span", {}, env.label), el("span", {class:"sp"}),
+                   el("span", {class:"hint"}, env.installed ? statusText(st) : T("not_installed")));
+    c.append(el("div", {class:"hint"}, T("about_" + kid(env))));
     if (env.installed){
       irow(c, L("Versione", "Version"), env.version || "?");
       if (h.health && h.health.memory_mb != null) irow(c, "RAM", h.health.memory_mb + " MB");
-      const running = st === "running";
       if (h.via === "gateway") irow(c, L("Gestito da", "Managed by"), T("ov_via_gateway"), "ok");
-      c.append(el("div", {class:"actions", style:"margin-top:8px"},
-        h.via === "gateway" ? null :
-        el("button", {class:"go small" + (running ? " danger" : ""), onclick: async (ev) => {
-          ev.target.disabled = true; await startStop(env.key, running); setTimeout(render, 1500); }},
-          running ? T("btn_stop") : T("btn_start")),
-        el("button", {class:"ghost", onclick: () => go("ops")}, T("ov_open"))));
-    } else if (env.installable){
-      c.append(el("button", {class:"go small", onclick: () => installEnv(env.key)}, T("ov_install") + env.label));
-    }
+      c.append(el("div", {class:"actions"}, el("button", {class:"ghost", onclick: () => go("tool:" + env.key)}, T("ov_open"))));
+    } else c.append(missing(env));
     tools.append(c);
   }
-  const more = el("div", {class:"cards"});
-  body.append(groupCard("ov-mem", T("ov_activity"), more));
-  memCard(more);
-  const procs = el("div", {class:"card"});
-  more.append(procs);
-  procs.append(el("h4", {}, T("processes_title")));
-  const pbox = el("div");
-  procs.append(pbox);
-  processPanel(pbox);
 }
 
-async function refreshHealth(){
+// The header's lights and the open tool's state. `once`: do not start a second timer.
+async function refreshHealth(once){
   try {
     const r = await call("health_state");
     if (r.ok){
-      const bar = document.getElementById("health-bar");
-      bar.replaceChildren();
-      const tools = r.tools || [];
-      for (const t of tools){
-        const cls = t.status || "stopped";
-        const running = cls === "running";
-        const btn = el("button", {class:"hb", title: (running ? T("btn_stop") : T("btn_start")) + " " + t.label},
-                       running ? "■" : "▶");
-        btn.onclick = async () => { btn.disabled = true; await startStop(t.key, running); refreshHealth(); };
-        bar.append(el("div", {class:"health-item " + cls, title: t.label + (t.version ? " v" + t.version : "")
-                                + (t.via === "gateway" ? " · " + T("ov_via_gateway") : "")},
-          el("span", {class:"dot"}), el("span", {}, t.label), t.via === "gateway" ? null : btn));
+      HEALTH = Object.fromEntries((r.tools || []).map(t => [t.key, t]));
+      for (const env of CATALOG){
+        const led = document.querySelector(`[data-nav="tool:${env.key}"] .led`);
+        if (led) led.className = "led " + statusOf(env);
       }
-      if (tools.length){
-        const stopAll = el("button", {class:"stop-all"}, T("hb_stop_all"));
-        stopAll.onclick = async () => { stopAll.disabled = true; await call("stop", {}); setTimeout(refreshHealth, 500); };
-        bar.append(stopAll);
-      }
+      const box = document.getElementById("state"), env = toolOf(view);
+      if (box && env) box.replaceChildren(...stateBox(env).filter(Boolean));
     }
   } catch(e){ /* backend down */ }
-  setTimeout(refreshHealth, 15000);
+  if (!once) setTimeout(refreshHealth, 15000);
 }
 
 // ── MCP clients: detect + verify + merge ─────────────────────────
@@ -1831,7 +1813,7 @@ async function checkMigration(){
 
 // ── Bridges (advanced): GM's own store, edited by hand ──────────────
 async function bridgesView(body){
-  body.append(intro("bridges"));
+  body.append(pageTitle(T("view_bridges"), T("intro_bridges")));
   const msg = el("div", {class:"hint"});
   const fN = el("input", {type:"text", placeholder:"kafka", autocomplete:"off"});
   const fK = el("input", {type:"text", placeholder:"Streaming", autocomplete:"off"});
@@ -1847,14 +1829,16 @@ async function bridgesView(body){
           onclick: () => { field.value = n.name; draw(); }}, n.name, n.sub ? el("span", {class:"hint"}, " " + n.sub) : null)));
     };
     field.addEventListener("input", draw);
-    return {box, set: (list, err) => { all = list; if (err) box.replaceChildren(el("div", {class:"hint l-err"}, err)); else draw(); }};
+    return {box, set: (list, err) => { all = list; if (err) box.replaceChildren(el("div", {class:"hint"}, err)); else draw(); }};
   };
   const pN = picker(fN), pK = picker(fK);
   // The same read-only call the Graph view makes.
   call("graphs").then(d => {
-    const nN = (d.neuron && d.neuron.nodes) || [], nK = (d.neurag && d.neurag.nodes) || [];
-    pN.set(nN.map(n => ({name: n.keyword, sub: n.topic || ""})), d.neuron && d.neuron.error);
-    pK.set(nK.map(n => ({name: n.name, sub: n.path || ""})), d.neurag && d.neurag.error);
+    const nK = (d.neurag && d.neurag.nodes) || [], names = new Map();
+    for (const [ctx, g] of Object.entries(d.neuron_contexts || {}))
+      for (const n of g.nodes || []) names.set(n.keyword, names.has(n.keyword) ? names.get(n.keyword) + ", " + ctx : ctx);
+    pN.set([...names].map(([name, sub]) => ({name, sub})).sort((a, b) => a.name.localeCompare(b.name)), d.error);
+    pK.set(nK.map(n => ({name: n.name, sub: n.path || ""})), isPaused(d.neurag) ? "NeuRAG: " + T("ov_paused") : d.neurag && d.neurag.error);
   }).catch(e => { pN.set([], String(e.message || e)); pK.set([], String(e.message || e)); });
   const fR = el("input", {type:"text"});
   const add = el("button", {class:"go"}, T("br_add"));
@@ -1869,14 +1853,14 @@ async function bridgesView(body){
       el("a", {href:"#", onclick: (ev) => { ev.preventDefault(); fK.value = r.suggest; }}, r.suggest));
   });
   const lab = (t, f) => el("div", {}, el("label", {}, t), f);
-  body.append(groupCard("br-add", T("br_add_title"), el("div", {style:"display:grid;gap:8px"},
+  body.append(group(T("br_add_title"), el("div", {class:"form"},
     el("div", {class:"hint"}, T("br_pick_hint")),
     el("div", {class:"bform"}, lab(T("br_neuron"), fN), lab(T("br_neurag"), fK), lab(T("br_rationale"), fR), add),
     el("div", {class:"bform", style:"align-items:start"}, pN.box, pK.box), msg)));
 
-  const filter = el("input", {type:"search", placeholder: T("br_filter"), style:"max-width:320px;margin-bottom:8px"});
-  const tbl = el("div");
-  body.append(groupCard("br-list", T("br_list"), el("div", {}, filter, tbl)));
+  const filter = el("input", {type:"search", placeholder: T("br_filter"), style:"max-width:320px;margin-bottom:10px"});
+  const tbl = el("div", {class:"tscroll"});
+  body.append(group(T("br_list"), filter, tbl));
   let rows = [];
   filter.addEventListener("input", draw);
 
@@ -1934,147 +1918,96 @@ async function bridgesView(body){
 
   const gm = CATALOG.find(e => e.key === "gray-matter");
   const tr = gm && gm.commands.find(c => c.name === "bridges-transfer");
-  if (tr) body.append(groupCard("br-transfer", T("br_transfer"), el("div", {class:"cmds"}, commandCard(gm, tr))));
+  if (tr) body.append(group(T("br_transfer"), el("div", {class:"cmds"}, commandCard(gm, tr))));
 }
 
 // ── Graphs view: Neuron, NeuRAG, bridges (bridges and KB nodes editable) ─────────────
 // The data comes from the tools (Api.graphs -> daemon IPC), never from the
-// stores; the library is vendored in assets/ so the view works offline.
-const GCOL = {neuron:"#7aa2f7", neurag:"#bb9af7", fact:"#e0af68", bridge:"#9ece6a"};
-// One colour per Neuron context (the active one takes the first); NeuRAG's
-// purple and the bridges' green stay out of it so the three never mix up.
-const CTX_PAL = ["#7aa2f7", "#e0af68", "#f7768e", "#7dcfff", "#ff9e64", "#73daca",
-                 "#c0caf5", "#2ac3de", "#e5c890", "#db4b4b", "#a9b1d6", "#41a6b5"];
-const HUBS_PER_GROUP = 5;   // the starting points: most-linked nodes of each context
-let visReady = null;
+// stores. Facts stay behind: a node asks for its own when it is opened.
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const HUBS_PER_GROUP = 5;   // the Core Concepts: most-linked nodes of each context
+const WEIGHT = {strong: 1.8, medium: 1.2, tangential: .8};
 
-function loadVis(){
-  if (window.vis) return Promise.resolve();
-  return visReady ||= new Promise((ok, ko) => document.head.append(el("script", {
-    src: API + "/vis-network.min.js", onload: ok,
-    onerror: () => { visReady = null; ko(new Error(T("graphs_lib_fail"))); }})));
-}
-
-// Payload -> {nodes, edges, byId, bridgesOf, contexts, counts, errors}.
-// Every Neuron context is its own cluster: a concept's id carries its
-// context, so "graph" in two contexts is two nodes, each in its cluster.
+// Payload -> {nodes, links, byId, bridgesOf, groups, errors}. Every Neuron context
+// is a group of its own: "graph" in two contexts is two nodes.
 function graphModel(data){
-  const nodes = [], edges = [], errors = [], byId = {}, bridgesOf = {};
-  const add = n => { if (!byId[n.id]){ byId[n.id] = n; nodes.push(n); } return n.id; };
-  const edge = e => edges.push(Object.assign({id: "e" + edges.length}, e));
+  const nodes = [], links = [], errors = [], byId = {}, bridgesOf = {}, groups = [];
+  const add = n => {
+    if (!byId[n.id]){ byId[n.id] = Object.assign(n, {deg: 0, vx: 0, vy: 0}); nodes.push(n); }
+    return byId[n.id];
+  };
+  const tie = (a, b, o) => { if (a !== b) links.push(Object.assign({a, b, pull: "link", width: 1}, o)); };
 
-  const active = data.active_context || "";
-  const ctxs = data.neuron_contexts || (data.neuron ? {[active || "neuron"]: data.neuron} : {});
+  const active = data.active_context || "", ctxs = data.neuron_contexts || {}, facts = data.facts || {};
+  if (data.error) errors.push(data.error);
   const order = Object.keys(ctxs).sort((a, b) => (b === active) - (a === active) || a.localeCompare(b));
-  const contexts = order.map((name, i) => ({name, color: CTX_PAL[i % CTX_PAL.length],
-                                            active: name === active, concepts: 0, facts: 0}));
-  const ctxOf = Object.fromEntries(contexts.map(c => [c.name, c]));
-  const nOf = {}, factById = {}, pendings = [];
-  for (const c of contexts){
-    const nx = ctxs[c.name] || {};
-    if (nx.error){ errors.push("Neuron " + c.name + ": " + nx.error); continue; }
-    const factsOf = {}, local = {};
-    for (const f of nx.facts || []){
-      factById[f.id] = f;
-      if (f.status !== "active") continue;
-      c.facts++;
-      for (const k of f.concepts || []) (factsOf[String(k).toLowerCase()] ||= []).push(f);
-      if (c.name === "pending") pendings.push(f);
-    }
+  const nOf = {}, nAll = {}, pending = {key: "pending", label: "pending", n: 0};
+  order.forEach((name, i) => {
+    const nx = ctxs[name], local = {};
+    if (nx.error){ errors.push("Neuron " + name + ": " + nx.error); return; }
+    if (!nx.nodes.length && name !== "pending") return;
+    const g = name === "pending" ? pending : {key: name, label: name, active: name === active, n: 0};
+    g.color = cssVar("--ctx" + (i % 10 + 1)); g.facts = nx.facts;
+    groups.push(g);
     for (const n of nx.nodes || []){
-      const kw = n.keyword.toLowerCase(), fs = factsOf[kw] || [];
-      const id = add({id: "n:" + c.name + ":" + n.keyword, label: n.keyword, src: "neuron",
-        ctx: c.name, kind: "concept", raw: n, facts: fs, color: c.color,
-        title: c.name + " · " + fs.length + " " + T("graphs_fact_n")});
-      local[kw] = id;
-      c.concepts++;
-      if (!nOf[kw]) nOf[kw] = id;          // bridges name a keyword: the active context wins
+      const kw = n.keyword.toLowerCase();
+      local[kw] = add({id: "n:" + name + ":" + n.keyword, label: n.keyword, group: name, kind: "concept", raw: n, color: g.color});
+      g.n++;
+      nOf[kw] ||= local[kw];               // a fact's concept: the active context wins
+      (nAll[kw] ||= []).push(local[kw]);
     }
     for (const l of nx.links || []){
-      const x = local[String(l.source).toLowerCase()], y = local[String(l.target).toLowerCase()];
-      if (x && y && x !== y) edge({from: x, to: y, src: "neuron", ctx: c.name,
-        width: Math.min(4, .5 + (l.weight || 0)),
-        title: l.link_type + (l.rationale ? ": " + l.rationale : "")});
+      const a = local[l.source.toLowerCase()], b = local[l.target.toLowerCase()];
+      if (a && b) tie(a, b, {width: WEIGHT[l.weight] || 1, title: l.link_type + (l.rationale ? ": " + l.rationale : "")});
     }
-  }
-  // Open pendings hold facts but no concepts: each is a node on its concepts.
-  if (ctxOf.pending) for (const f of pendings){
-    const id = add({id: "f:" + f.id, label: "#" + f.id, src: "neuron", ctx: "pending", kind: "fact",
-      raw: f, color: ctxOf.pending.color, shape: "diamond", title: f.text});
-    for (const k of f.concepts || []){
-      const to = nOf[String(k).toLowerCase()];
-      if (to) edge({from: id, to, src: "neuron", ctx: "pending", dashes: [1, 3]});
-    }
-  }
+  });
+  // A fact is a node only where it is one end of something: an open pending, a bridge.
+  const factNode = (id, group, color) => {
+    const f = facts[id], n = add({id: "f:" + id, label: "#" + id, group, kind: "fact", raw: f, color});
+    if (!n.tied) for (const k of (f && f.concepts) || []) if (nOf[k.toLowerCase()]) tie(n, nOf[k.toLowerCase()], {dash: [2, 4]});
+    n.tied = true;
+    return n;
+  };
+  if (pending.color) for (const [id, f] of Object.entries(facts)) if (f.context === "pending"){ factNode(id, "pending", pending.color); pending.n++; }
 
-  const kx = data.neurag || {};
-  if (kx.error) errors.push("NeuRAG: " + kx.error);
-  const kOf = {};
-  let archived = 0;
-  for (const n of kx.nodes || []){
-    const arch = (n.layer || 2) > 2;
-    archived += arch;
-    kOf[String(n.name).toLowerCase()] = add({id: "k:" + n.id, label: n.name, src: "neurag",
-      kind: "kb", raw: n, archived: arch, opacity: arch ? .3 : 1, value: n.node_type === "godnode" ? 6 : 3,
-      shape: n.node_type === "godnode" ? "star" : n.node_type === "fundamental" ? "diamond" : "dot",
-      color: GCOL.neurag, font: arch ? {color: "#565f89"} : undefined,
-      title: n.path + (arch ? " (" + T("graphs_archived_one") + ")" : "")});
-    if (n.parent_id !== null && n.parent_id !== undefined && n.parent_id !== n.id)
-      edge({from: "k:" + n.parent_id, to: "k:" + n.id, src: "neurag", dashes: [2, 4], title: "parent"});
+  const kx = data.neurag || {}, kOf = {}, brass = cssVar("--brass");
+  const paused = isPaused(kx);
+  if (kx.error && !paused) errors.push("NeuRAG: " + kx.error);
+  for (const n of kx.nodes || [])
+    kOf[String(n.name).toLowerCase()] = add({id: "k:" + n.id, label: n.name, group: "neurag", kind: "kb", raw: n,
+      archived: (n.layer || 2) > 2, color: brass});
+  for (const n of kx.nodes || []) if (byId["k:" + n.parent_id]) tie(byId["k:" + n.parent_id], byId["k:" + n.id], {dash: [2, 4], title: "parent"});
+  // ~13 similarity links a KB node: all are drawn, but only each node's two
+  // strongest pull, or the springs can never all be at rest.
+  const kl = [...(kx.links || [])].sort((x, y) => (y.weight || 0) - (x.weight || 0)), pulls = {};
+  for (const l of kl){
+    const a = byId["k:" + l.source_id], b = byId["k:" + l.target_id];
+    if (!a || !b) continue;
+    const strong = (pulls[a.id] = (pulls[a.id] || 0) + 1) <= 2 | (pulls[b.id] = (pulls[b.id] || 0) + 1) <= 2;
+    tie(a, b, {pull: strong ? "link" : "", width: .7, title: l.link_type + " " + Number(l.weight || 0).toFixed(2) + (l.evidence ? " · " + l.evidence : "")});
   }
-  // ~13 similarity links a KB node: as springs they can never all be at
-  // rest, and the KB shook for ever. All are drawn; each node's two
-  // strongest pull, enough to hold the KB together without strain.
-  const links = kx.links || [], strong = new Set(), byNode = {};
-  links.forEach((l, i) => { for (const k of [l.source_id, l.target_id]) (byNode[k] ||= []).push(i); });
-  for (const ids of Object.values(byNode))
-    ids.sort((x, y) => (links[y].weight || 0) - (links[x].weight || 0)).slice(0, 2).forEach(i => strong.add(i));
-  links.forEach((l, i) =>
-    edge({from: "k:" + l.source_id, to: "k:" + l.target_id, src: "neurag", physics: strong.has(i),
-      title: l.link_type + " " + Number(l.weight || 0).toFixed(2) + (l.evidence ? "\n" + l.evidence : "")}));
+  groups.push({key: "neurag", label: "NeuRAG", color: brass, n: (kx.nodes || []).length, paused});
 
-  const bx = data.bridges;
+  // The top of each group are its hubs; bridges do not count.
+  for (const l of links){ l.a.deg++; l.b.deg++; }
+  for (const g of groups)
+    nodes.filter(n => n.group === g.key && n.kind !== "fact" && n.deg >= 3).sort((x, y) => y.deg - x.deg).slice(0, HUBS_PER_GROUP).forEach(n => { n.hub = true; });
+
+  const bx = data.bridges, ok = cssVar("--ok");
   if (bx && bx.error) errors.push("Bridges: " + bx.error);
-  const ghost = (id, label) => add({id, label, src: "bridges", kind: "ghost", value: 1,
-    color: {background: "transparent", border: GCOL.bridge}, shapeProperties: {borderDashes: [3, 3]}});
   const bridges = Array.isArray(bx) ? bx : [];
+  const ghost = name => add({id: "?:" + name, label: name, group: "bridges", kind: "ghost", color: ok});
   for (const b of bridges){
-    let from;
-    if (String(b.neuron).startsWith("#")){
-      const fid = b.neuron.slice(1), f = factById[fid];
-      from = "f:" + fid;
-      if (!byId[from]){
-        add({id: from, label: b.neuron, src: "bridges", kind: "fact", raw: f, value: 1,
-             color: GCOL.fact, title: f ? f.text : T("graphs_missing")});
-        for (const c of (f && f.concepts) || [])
-          if (nOf[c.toLowerCase()]) edge({from, to: nOf[c.toLowerCase()], src: "bridges", dashes: [1, 3]});
-      }
-    } else from = nOf[String(b.neuron).toLowerCase()] || ghost("n?:" + b.neuron, b.neuron);
-    const to = kOf[String(b.neurag).toLowerCase()] || ghost("k?:" + b.neurag, b.neurag);
-    for (const end of [from, to]) (bridgesOf[end] ||= []).push(b);
-    edge({from, to, src: "bridges", bridge: b, color: {color: GCOL.bridge, highlight: GCOL.bridge},
-      width: 1 + Math.min(3, (b.weight || 1) / 3),
-      title: (b.rationale || "bridge") + " (w " + Number(b.weight || 0).toFixed(1) + ")"});
+    // A bridge names a keyword, not a context: it reaches every context that has it.
+    const from = String(b.neuron).startsWith("#") ? [factNode(b.neuron.slice(1), "bridges", ok)]
+                                                  : nAll[String(b.neuron).toLowerCase()] || [ghost(b.neuron)];
+    const k = kOf[String(b.neurag).toLowerCase()] || ghost(b.neurag);
+    for (const end of [...from, k]) (bridgesOf[end.id] ||= []).push(b);
+    for (const a of from) tie(a, k, {pull: "bridge", bridge: b, width: 1 + Math.min(2, (b.weight || 1) / 4), title: b.rationale || "bridge"});
   }
-  // Degree decides size and labels; the top of each group are its hubs.
-  const deg = {};
-  for (const e of edges){ deg[e.from] = (deg[e.from] || 0) + 1; deg[e.to] = (deg[e.to] || 0) + 1; }
-  const groups = {};
-  for (const n of nodes){ n.deg = deg[n.id] || 0; n.value = 1 + n.deg; (groups[n.ctx || n.src] ||= []).push(n); }
-  for (const g of Object.values(groups))
-    g.filter(n => n.deg >= 3).sort((x, y) => y.deg - x.deg).slice(0, HUBS_PER_GROUP).forEach(n => {
-      n.hub = true;
-      n.borderWidth = 3;
-      n.color = {background: typeof n.color === "string" ? n.color : GCOL.neurag, border: "#ffffff",
-                 highlight: {background: "#ffffff", border: "#ffffff"}};
-      n.title = "★ " + T("graphs_hub") + " · " + n.deg + " " + T("graphs_links_n") + "\n" + (n.title || "");
-    });
-  const nConcepts = contexts.reduce((s, c) => s + c.concepts, 0);
-  const nFacts = contexts.reduce((s, c) => s + c.facts, 0);
-  const counts = [nConcepts + " " + T("graphs_concepts"), nFacts + " " + T("graphs_fact_n"),
-    (kx.nodes || []).length + " " + T("graphs_kb_nodes") + " (" + archived + " " + T("graphs_archived_one") + ")",
-    bridges.length + " " + T("graphs_bridge_n")].join(" · ");
-  return {nodes, edges, byId, bridgesOf, contexts, counts, errors};
+  groups.push({key: "bridges", label: T("graphs_bridges"), color: ok, n: bridges.length},
+              {key: "archived", label: T("graphs_archived"), color: cssVar("--line2"), n: nodes.filter(n => n.archived).length});
+  return {nodes, links, byId, bridgesOf, groups, errors};
 }
 
 // What a node stands for as a bridge end: a concept by keyword, a fact by
@@ -2087,397 +2020,485 @@ function bridgeEnd(n){
   return null;
 }
 
-function graphSide(side, m, id, edgeId, g){
-  side.replaceChildren();
-  const n = m.byId[id];
-  if (!n){
-    const e = m.edges.find(x => x.id === edgeId);
-    if (e && e.bridge) return bridgeEditor(side, e.bridge, g);
-    side.append(e ? el("div", {class:"gfact"}, e.title || "") : el("div", {class:"hint"}, T("graphs_pick")));
-    return;
-  }
-  side.append(el("h4", {}, n.label));
-  const r = n.raw || {};
-  const acts = el("div", {class:"actions", style:"margin:6px 0"});
-  side.append(acts);
-  const end = bridgeEnd(n);
-  if (end) acts.append(el("button", {class:"ghost", onclick: () => g.startLink(id)},
-    "⇄ " + T(end.side === "neuron" ? "graphs_link_kb" : "graphs_link_neuron")));
-  if (n.kind === "concept"){
-    side.append(el("div", {class:"hint"}, [n.ctx, r.domain, r.topic, n.hub ? "★ " + T("graphs_hub") : "",
-                                           n.deg + " " + T("graphs_links_n")].filter(Boolean).join(" · ")),
-                el("div", {class:"gk"}, T("graphs_facts")));
-    const fs = n.facts || [];
-    if (!fs.length) side.append(el("div", {class:"hint"}, T("graphs_no_facts")));
-    for (const f of fs) side.append(el("div", {class:"gfact"},
-      el("div", {class:"gk"}, f.kind + " · #" + f.id + (f.confirmed ? " · ✓" + f.confirmed : "")),
-      f.text));
-  } else if (n.kind === "kb"){
-    // NeuRAG's own commands, the same the Graph maintenance section runs.
-    const runN = async (command, args, label) => {
-      const res = await call("run", {tool: "neurag", command, args});
-      if (res && res.error){ toast(res.error, "err"); return; }
-      toast(label + " — " + T("gr_done_reload"), "ok");
-      setTimeout(g.reload, 2500);
-    };
-    acts.append(el("button", {class:"ghost", onclick: () =>
-      runN("archive", n.archived ? {name: r.name, restore: true} : {name: r.name},
-           T(n.archived ? "gr_restore" : "gr_archive"))}, T(n.archived ? "gr_restore" : "gr_archive")));
-    const nn = el("input", {type:"text", placeholder: T("gr_rename_ph"), style:"width:140px"});
-    acts.append(nn, el("button", {class:"ghost", onclick: () => nn.value.trim() &&
-      runN("rename-node", {name: r.name, new_name: nn.value.trim()}, T("gr_rename"))}, T("gr_rename")));
-    side.append(el("div", {class:"hint"}, r.path),
-      el("div", {class:"gk"}, r.node_type + " · layer " + (r.layer || 2)
-                              + (n.archived ? " · " + T("graphs_archived_one") : "")));
-    let tags = [];
-    try { tags = JSON.parse(r.tags || "[]"); } catch (_) {}
-    if (tags.length) side.append(el("div", {class:"hint"}, tags.join(", ")));
-  } else if (n.kind === "fact"){
-    side.append(n.raw ? el("div", {class:"gfact"},
-      el("div", {class:"gk"}, r.kind + " · " + r.status + " · " + (r.concepts || []).join(", ")), r.text)
-      : el("div", {class:"hint"}, T("graphs_missing")));
-  } else side.append(el("div", {class:"hint"}, T("graphs_missing")));
-  const bs = m.bridgesOf[id] || [];
-  if (bs.length) side.append(el("div", {class:"gk"}, T("graphs_bridge_list")));
-  for (const b of bs) side.append(el("div", {class:"gfact", style:"border-color:" + GCOL.bridge + ";cursor:pointer",
-    onclick: () => bridgeEditor(side, b, g)},
-    el("div", {class:"gk"}, b.neuron + " ↔ " + b.neurag + " · w " + Number(b.weight || 0).toFixed(1)),
-    b.rationale || ""));
-}
-
-// Edit or delete one bridge (GM's own store), from the graph.
-function bridgeEditor(side, b, g){
-  side.replaceChildren(el("h4", {}, b.neuron + " ↔ " + b.neurag),
-    el("div", {class:"hint"}, T("intro_bridges_short")));
-  const fr = el("input", {type:"text", value: b.rationale || ""});
-  const fw = el("input", {type:"number", step:"0.5", min:"0.5", value: String(b.weight ?? 1)});
-  const save = el("button", {class:"go small"}, T("br_save"));
-  save.addEventListener("click", async () => {
-    const r = await call("bridge_update", {neuron: b.neuron, neurag: b.neurag, rationale: fr.value, weight: fw.value});
-    if (r && r.ok){ toast(T("br_saved"), "ok"); g.reload(); } else toast((r && r.error) || "error", "err");
-  });
-  let armed = false;
-  const del = el("button", {class:"ghost"}, T("br_delete"));
-  del.addEventListener("click", async () => {
-    if (!armed){ armed = true; del.textContent = T("br_confirm_delete"); del.style.color = "var(--err)"; return; }
-    const r = await call("bridge_remove", {neuron: b.neuron, neurag: b.neurag});
-    if (r && r.ok){ toast(T("br_removed"), "ok"); g.reload(); } else toast((r && r.error) || "error", "err");
-  });
-  side.append(el("div", {class:"gk"}, T("br_rationale")), fr,
-              el("div", {class:"gk"}, T("br_weight")), fw,
-              el("div", {class:"actions", style:"margin-top:10px"}, save, del));
-}
-
-// Ask for the rationale of a bridge drawn on the graph, then save it.
-function newBridgeForm(side, a, b, g){
-  const nEnd = a.side === "neuron" ? a : b, kEnd = a.side === "neuron" ? b : a;
-  const fr = el("input", {type:"text", placeholder: T("br_rationale")});
-  const save = el("button", {class:"go small"}, T("br_add"));
-  const msg = el("div", {class:"hint"});
-  save.addEventListener("click", async () => {
-    save.disabled = true;
-    const r = await call("bridge_add", {neuron: nEnd.name, neurag: kEnd.name, rationale: fr.value});
-    save.disabled = false;
-    if (r && r.ok){ toast(T(r.created ? "br_created" : "br_reinforced"), "ok"); g.reload(); }
-    else msg.replaceChildren(el("span", {class:"l-err"}, (r && r.error) || "error"));
-  });
-  side.replaceChildren(el("h4", {}, T("graphs_new_bridge")),
-    el("div", {class:"gfact", style:"border-color:" + GCOL.bridge},
-      el("div", {class:"gk"}, "Neuron"), nEnd.name, el("div", {class:"gk"}, "NeuRAG"), kEnd.name),
-    el("div", {class:"gk"}, T("br_rationale")), fr,
-    el("div", {class:"actions", style:"margin-top:10px"}, save,
-       el("button", {class:"ghost", onclick: () => graphSide(side, {byId:{}, edges:[]}, null)}, T("br_cancel"))), msg);
-  fr.focus();
-}
-
-// Physics and look, Obsidian-style: kept per viewer in localStorage.
-// Forces: repulsion, central gravity (the edge of the sky: nothing drifts
-// away), link length and stiffness, friction, and how close a hub keeps
-// what links to it. Look: link width and brightness, labels, node size.
+// The graph on a plain canvas: no library, and the loop sleeps when nothing
+// moves. Every group (a Neuron context, the KB) gathers round its own centre,
+// so switching one on or off makes the others move aside.
 const PHYS_DEFAULT = {repulsion: 60, central: 3, spring: 100, stiff: 8, damping: 60, hub: 45,
                       live: false, label: 8, size: 40, edgeW: 1, edgeA: 35, font: 100};
-function physOptions(p){
-  // minVelocity: below it a node counts as still, and the simulation stops
-  // ("stabilized") instead of gliding for ever; maxVelocity caps the flings.
-  // timestep: a smaller step damps the oscillation a big graph builds up.
-  return {enabled: true, solver: "forceAtlas2Based", minVelocity: 1, maxVelocity: 15, timestep: .3,
-          stabilization: {iterations: 150, updateInterval: 25},
-          forceAtlas2Based: {gravitationalConstant: -p.repulsion, centralGravity: p.central / 100,
-                             springLength: p.spring, springConstant: p.stiff / 100, avoidOverlap: .3,
-                             damping: p.damping / 100}};
-}
-// A hub is heavy (it pushes other hubs away: clean, separate clusters) and
-// its links are short (what links to it gathers round it).
-// The KB's tree is the only part of it that pulls (see graphModel); a hub
-// does not shorten it.
-function hubLinks(m, p){
-  return m.edges.map(e => {
-    const toHub = (m.byId[e.from] || {}).hub || (m.byId[e.to] || {}).hub;
-    const length = e.src === "neurag" ? p.spring * 1.5
-                 : toHub ? Math.max(10, p.spring * p.hub / 100) : p.spring;
-    return {id: e.id, length, width: (e.baseW || 1) * p.edgeW};
-  });
-}
-function edgeColor(p){
-  const a = p.edgeA / 100;
-  return {color: `rgba(122,162,247,${a})`, highlight: "#7aa2f7", hover: "#7aa2f7", inherit: false};
-}
-function loadPhys(){
-  try { return Object.assign({}, PHYS_DEFAULT, JSON.parse(localStorage.getItem("gm_graph_phys") || "{}")); }
-  catch (_) { return Object.assign({}, PHYS_DEFAULT); }
+const mass = n => n.hub ? 3 : 1;
+
+// Repulsion reaches `far`, shorter on a crowded sky: it spaces the neighbours
+// instead of blowing the whole map apart. The grid has cells of that size, so a
+// node meets only the cells round it, and each pair of cells is met once.
+const AHEAD = [[0, 0], [1, -1], [1, 0], [1, 1], [0, 1]];
+function repel(ns, k){
+  const far = Math.max(130, 8500 / Math.sqrt(ns.length || 1)), far2 = far * far, grid = new Map();
+  for (const n of ns){
+    const x = Math.floor(n.x / far), y = Math.floor(n.y / far), key = x * 1e5 + y, cell = grid.get(key);
+    if (cell) cell.push(n); else grid.set(key, [n]);
+  }
+  for (const [key, cell] of grid) for (const [i, j] of AHEAD){
+    const other = grid.get(key + i * 1e5 + j);
+    if (!other) continue;
+    for (let p = 0; p < cell.length; p++){
+      const a = cell[p], ma = mass(a);
+      for (let q = other === cell ? p + 1 : 0; q < other.length; q++){
+        const b = other[q], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+        if (d2 > far2) continue;
+        const f = k * 1.1 / Math.max(40, d2) * (1 - d2 / far2), fa = f * mass(b), fb = f * ma;
+        a.vx += dx * fa; a.vy += dy * fa;
+        b.vx -= dx * fb; b.vy -= dy * fb;
+      }
+    }
+  }
 }
 
-// The layout is the slow part (~40 ms an iteration on 1700 nodes), so it is
-// paid once: positions are kept per viewer and the next opening draws at once.
-const POS_KEY = "gm_graph_pos";
-function loadPos(){
-  try { return JSON.parse(localStorage.getItem(POS_KEY) || "{}"); } catch (_) { return {}; }
+// One step of the sky; returns the fastest speed, so the caller knows when it rests.
+function skyStep(ns, es, p, heat){
+  repel(ns, p.repulsion);
+  for (const {a, b, pull} of es){
+    if (!pull) continue;
+    const bridge = pull === "bridge", hubs = (a.hub ? 1 : 0) + (b.hub ? 1 : 0);
+    const len = bridge ? p.spring * 1.8 : hubs ? Math.max(10, p.spring * p.hub / 100) * hubs : p.spring;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+    const f = (d - len) / d * p.stiff / 100 * (bridge ? .05 : .6);
+    a.vx += dx * f / mass(a); a.vy += dy * f / mass(a);
+    b.vx -= dx * f / mass(b); b.vy -= dy * f / mass(b);
+  }
+  const keep = 1 - p.damping / 100, g = p.central / 1000;
+  let top = 0;
+  for (const n of ns){
+    n.vx = (n.vx - (n.x - n.cx) * g) * keep;
+    n.vy = (n.vy - (n.y - n.cy) * g * 1.5) * keep;
+    if (n.held){ n.vx = n.vy = 0; continue; }
+    const v = Math.hypot(n.vx, n.vy);
+    if (v > 15){ n.vx *= 15 / v; n.vy *= 15 / v; }
+    n.x += n.vx * heat; n.y += n.vy * heat;
+    top = Math.max(top, Math.min(v, 15) * heat);
+  }
+  return top;
 }
-function savePos(network){
-  try {
-    const out = {};
-    for (const [id, p] of Object.entries(network.getPositions())) out[id] = [Math.round(p.x), Math.round(p.y)];
-    localStorage.setItem(POS_KEY, JSON.stringify(out));
-  } catch (_) {}
-}
-// Each context starts in its own disc, the biggest in the middle and the
-// others on a ring: the physics only refines, and the clusters stay apart.
-function seedPositions(nodes){
+
+// Where each visible group gathers: the biggest in the middle, the others on a
+// ring round it. A node never placed starts at random inside its group.
+function placeGroups(ns){
   const groups = {};
-  for (const n of nodes) (groups[n.ctx || n.src] ||= []).push(n);
+  for (const n of ns) (groups[n.group] ||= []).push(n);
   const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
-  const radius = k => (k === "neurag" ? 40 : 14) * Math.sqrt(groups[k].length) + 40;   // the KB is dense
-  const ring = keys.length > 1 ? radius(keys[0]) + Math.max(...keys.slice(1).map(radius)) + 120 : 0;
+  const r = k => 26 * Math.sqrt(groups[k].length) + 70, rest = keys.slice(1).map(r);
+  const ring = keys.length > 1 ? Math.max(r(keys[0]) + Math.max(...rest) + 60,
+                                          rest.reduce((s, x) => s + x, 0) / Math.PI * 1.15) : 0;
+  let turn = -.9;
   keys.forEach((k, i) => {
-    const a = i ? 2 * Math.PI * (i - 1) / (keys.length - 1) : 0, d = i ? ring : 0;
-    const cx = d * Math.cos(a), cy = d * Math.sin(a), r = radius(k);
+    const step = i ? 2 * Math.PI * r(k) / rest.reduce((s, x) => s + x, 0) : 0;
+    const a = turn + step / 2, d = i ? ring : 0;
+    turn += step;
     for (const n of groups[k]){
+      n.cx = d * Math.cos(a); n.cy = d * Math.sin(a);
       if (n.x !== undefined) continue;
-      const t = 2 * Math.PI * Math.random(), s = r * Math.sqrt(Math.random());
-      n.x = cx + s * Math.cos(t); n.y = cy + s * Math.sin(t);
+      const t = 2 * Math.PI * Math.random(), s = r(k) * Math.sqrt(Math.random());
+      n.x = n.cx + s * Math.cos(t); n.y = n.cy + s * Math.sin(t);
     }
   });
 }
 
-// A label is text the canvas redraws every frame: only hubs and well-linked
-// nodes carry one, the rest show it on hover. This keeps ~2000 nodes fluid.
-function labelFont(n, p){
-  // Text scales with the zoom: a hub's label is big enough to read on the
-  // whole map, the others need a closer look.
-  const f = (p.font || 100) / 100;
-  if (n.hub) return {size: 44 * f, color: "#ffffff", strokeWidth: 6 * f, strokeColor: "#1a1b26"};
-  return {size: n.deg >= p.label ? 18 * f : 0};
+// Physics, look and layout are kept per viewer in localStorage.
+const stored = (key, def) => { try { return Object.assign({}, def, JSON.parse(localStorage.getItem(key) || "{}")); } catch (_) { return {...def}; } };
+const keep = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (_) {} };
+
+// The canvas: camera, pointer, painting. `on` = {visible(n), pick(n, link)}.
+class Sky {
+  constructor(canvas, model, phys, on){
+    Object.assign(this, {cv: canvas, m: model, p: phys, on, cam: {x: 0, y: 0, z: 1}, heat: 0, raf: 0, focus: null, found: null, over: null});
+    this.c = {link: cssVar("--link"), ok: cssVar("--ok"), sky: cssVar("--sky"), white: cssVar("--white"), fg: cssVar("--fg")};
+    this.face = getComputedStyle(document.body).fontFamily;
+    this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pos = stored("gm_graph_pos", {});
+    for (const n of model.nodes) if (pos[n.id]) [n.x, n.y] = pos[n.id];
+    this.fresh = true;
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.pointer();
+    this.show();
+  }
+  get w(){ return this.cv.clientWidth; }
+  get h(){ return this.cv.clientHeight; }
+  // Who is on the sky now; the others neither move nor are drawn.
+  show(){
+    this.ns = this.m.nodes.filter(n => this.on.visible(n));
+    const on = new Set(this.ns);
+    this.es = this.m.links.filter(l => on.has(l.a) && on.has(l.b) && (!l.bridge || this.on.bridges()));
+    placeGroups(this.ns);
+    this.fresh = true;
+    this.wake();
+  }
+  resize(){
+    const d = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = d; this.cv.width = this.w * d; this.cv.height = this.h * d;
+    if (!this.touched) this.fit(); else this.paint();
+  }
+  rad(n){ return Math.min(this.p.size / 2, 4 + 3.6 * Math.sqrt(n.deg)); }
+  wake(steps = 300){
+    this.heat = Math.max(this.heat, steps);
+    if (this.calm){ while (this.heat-- > 0) skyStep(this.ns, this.es, this.p, 1); this.heat = 0; return this.rest(); }
+    this.raf ||= requestAnimationFrame(() => this.tick());
+  }
+  tick(){
+    this.raf = 0;
+    if (!this.cv.isConnected) return;                  // the user moved on
+    const t0 = performance.now();
+    let v;
+    // A new sky hurries: as many steps as fit in half a frame.
+    do { v = skyStep(this.ns, this.es, this.p, this.p.live ? 1 : Math.min(1, this.heat / 160)); this.heat--; }
+    while (this.fresh && this.heat > 0 && v >= .08 && performance.now() - t0 < 8);
+    const go = this.p.live || (v >= .08 && this.heat > 0);
+    if (this.fresh && !this.touched) this.fit();
+    if (!go) return this.rest();
+    this.paint();
+    this.raf = requestAnimationFrame(() => this.tick());
+  }
+  rest(){
+    this.heat = 0; this.fresh = false;
+    this.save(); this.touched ? this.paint() : this.fit();
+  }
+  save(){
+    const out = stored("gm_graph_pos", {});
+    for (const n of this.ns) out[n.id] = [Math.round(n.x), Math.round(n.y)];
+    for (const id in out) if (!this.m.byId[id]) delete out[id];
+    keep("gm_graph_pos", out);
+  }
+  fit(){
+    if (!this.w || !this.ns.length) return this.paint();
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const n of this.ns){ x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); }
+    this.touched = false;
+    this.cam = {x: (x0 + x1) / 2, y: (y0 + y1) / 2,
+                z: Math.max(.04, Math.min(1.8, (this.w - 90) / (x1 - x0 + 1), (this.h - 90) / (y1 - y0 + 1)))};
+    this.paint();
+  }
+  zoom(k, p = [this.w / 2, this.h / 2]){           // towards the pointer
+    const [x, y] = this.world(p), z = Math.max(.04, Math.min(5, this.cam.z * k));
+    this.touched = true;
+    this.cam = {z, x: x - (p[0] - this.w / 2) / z, y: y - (p[1] - this.h / 2) / z};
+    this.paint();
+  }
+  // The camera glides to a node; the panel covers the right of a wide canvas.
+  near(n){
+    const from = {...this.cam}, z = Math.max(this.cam.z, 1.4), to = {x: n.x + (this.w > 760 ? 150 / z : 0), y: n.y, z}, t0 = performance.now();
+    this.touched = true;
+    const move = () => {
+      const t = this.calm ? 1 : Math.min(1, (performance.now() - t0) / 320), e = 1 - (1 - t) ** 3;
+      for (const k of ["x", "y", "z"]) this.cam[k] = from[k] + (to[k] - from[k]) * e;
+      this.paint();
+      if (t < 1 && this.cv.isConnected) requestAnimationFrame(move);
+    };
+    move();
+  }
+  world([x, y]){ return [(x - this.w / 2) / this.cam.z + this.cam.x, (y - this.h / 2) / this.cam.z + this.cam.y]; }
+  hit(p){
+    const [x, y] = this.world(p);
+    let best = null, d = 7 / this.cam.z;
+    for (const n of this.ns){ const k = Math.hypot(n.x - x, n.y - y) - this.rad(n); if (k < d){ d = k; best = n; } }
+    return best;
+  }
+  hitLink(p){
+    const [x, y] = this.world(p);
+    let best = null, d = 6 / this.cam.z;
+    for (const l of this.es){
+      const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, t = Math.max(0, Math.min(1, ((x - l.a.x) * dx + (y - l.a.y) * dy) / (dx * dx + dy * dy || 1)));
+      const k = Math.hypot(l.a.x + t * dx - x, l.a.y + t * dy - y);
+      if (k < d || (l.bridge && k < 6 / this.cam.z && !(best && best.bridge))){ d = k; best = l; }
+    }
+    return best;
+  }
+  pointer(){
+    const cv = this.cv, at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    let drag = null;
+    cv.onpointerdown = e => { const p = at(e); drag = {p, n: this.hit(p), moved: false}; cv.setPointerCapture(e.pointerId); };
+    cv.onpointermove = e => {
+      const p = at(e);
+      if (!drag){
+        const n = this.hit(p);
+        if (n !== this.over){ this.over = n; cv.style.cursor = n ? "pointer" : "grab"; if (!this.raf) this.paint(); }
+        return;
+      }
+      const dx = p[0] - drag.p[0], dy = p[1] - drag.p[1];
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = this.touched = true; drag.p = p;
+      if (drag.n){ drag.n.x += dx / this.cam.z; drag.n.y += dy / this.cam.z; drag.n.held = true; this.wake(60); }   // its neighbours follow
+      else { this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z; if (!this.raf) this.paint(); }
+    };
+    cv.onpointerup = e => {
+      const d = drag; drag = null;
+      if (!d) return;
+      if (d.n) d.n.held = false;
+      if (!d.moved) this.on.pick(d.n, d.n ? null : this.hitLink(at(e)));
+    };
+    cv.onpointercancel = () => { if (drag && drag.n) drag.n.held = false; drag = null; };
+    cv.onwheel = e => { e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.14 : .88, at(e)); };
+  }
+  paint(){
+    if (!this.cv.width) return;
+    const c = this.cv.getContext("2d"), d = this.dpr, p = this.p, {x: cx, y: cy, z} = this.cam, C = this.c, {focus, found, over} = this;
+    c.setTransform(d, 0, 0, d, 0, 0);
+    c.clearRect(0, 0, this.w, this.h);
+    c.translate(this.w / 2 - cx * z, this.h / 2 - cy * z);
+    c.scale(z, z);
+    let lit = found;
+    if (!lit && focus){ lit = new Set([focus]); for (const l of this.es){ if (l.a === focus) lit.add(l.b); if (l.b === focus) lit.add(l.a); } }
+    // Links of one look go in one path: two thousand strokes become a handful.
+    const looks = new Map();
+    for (const l of this.es){
+      const on = !lit || (found ? lit.has(l.a) && lit.has(l.b) : l.a === focus || l.b === focus);
+      const key = [l.bridge ? 1 : 0, on ? 1 : 0, l.width, l.dash ? 1 : 0].join();
+      let g = looks.get(key);
+      if (!g) looks.set(key, g = {l, on, path: new Path2D()});
+      g.path.moveTo(l.a.x, l.a.y); g.path.lineTo(l.b.x, l.b.y);
+    }
+    for (const {l, on, path} of looks.values()){
+      c.globalAlpha = (l.bridge ? Math.max(.6, p.edgeA / 100) : p.edgeA / 100) * (on ? 1 : .2);
+      c.strokeStyle = l.bridge ? C.ok : C.link;
+      c.lineWidth = p.edgeW * l.width * (l.bridge ? 1.6 : 1.2) / Math.sqrt(z);
+      c.setLineDash(l.bridge ? [6, 5] : l.dash || []);
+      c.stroke(path);
+    }
+    c.setLineDash([]);
+    const mx = this.w / 2 / z + 60 / z, my = this.h / 2 / z + 60 / z, seen = this.ns.filter(n => Math.abs(n.x - cx) < mx && Math.abs(n.y - cy) < my);
+    for (const n of seen){
+      c.globalAlpha = (n.archived ? .35 : 1) * (!lit || lit.has(n) ? 1 : .15);
+      c.beginPath(); c.arc(n.x, n.y, this.rad(n), 0, 7);
+      if (n.kind === "ghost"){ c.strokeStyle = n.color; c.lineWidth = 1.5; c.stroke(); continue; }
+      c.fillStyle = n.color;
+      if (n.hub){ c.shadowColor = n.color; c.shadowBlur = 14 * d; }
+      c.fill();
+      c.shadowBlur = 0;
+      if (n === focus || n === over){ c.strokeStyle = C.white; c.lineWidth = 2 / z; c.stroke(); }
+    }
+    c.lineJoin = "round";
+    const taken = [], rank = n => (n === over || n === focus ? 1e6 : lit && lit.has(n) ? 1e5 : n.hub ? 1e4 : 0) + n.deg;
+    for (const n of seen.sort((a, b) => rank(b) - rank(a))){
+      const mine = n === over || n === focus || (lit && lit.has(n));
+      if (!(n.hub || mine || z >= 1.5 || (n.deg >= p.label && z >= .55))) continue;
+      let x = n.x, y = n.y + this.rad(n) + 3 / z;
+      c.textAlign = "center"; c.textBaseline = "top";
+      // Round the picked node the names fan outwards, so they do not pile up.
+      if (focus && !found && n !== focus && !n.hub && mine){
+        const dx = n.x - focus.x, dy = n.y - focus.y, k = Math.hypot(dx, dy) || 1, g = this.rad(n) + 5 / z;
+        x = n.x + dx / k * g; y = n.y + dy / k * g;
+        c.textBaseline = "middle"; c.textAlign = dx / k > .35 ? "left" : dx / k < -.35 ? "right" : "center";
+        if (c.textAlign === "center") y += Math.sign(dy) * 6 / z;
+      }
+      c.globalAlpha = !lit || lit.has(n) ? 1 : .2;
+      c.font = (n.hub ? "600 " : "500 ") + (n.hub ? 15.5 : 13) * p.font / 100 / z + "px " + this.face;
+      // The names come by importance: one that would cover another waits for a closer zoom.
+      const w = c.measureText(n.label).width, h = 15 * p.font / 100 / z;
+      const x0 = x - (c.textAlign === "left" ? 0 : c.textAlign === "right" ? w : w / 2), y0 = c.textBaseline === "top" ? y : y - h / 2;
+      if (rank(n) < 1e6 && taken.some(t => x0 < t[2] && t[0] < x0 + w && y0 < t[3] && t[1] < y0 + h)) continue;
+      taken.push([x0, y0, x0 + w, y0 + h]);
+      c.strokeStyle = C.sky; c.lineWidth = 4 / z; c.strokeText(n.label, x, y);
+      c.fillStyle = n.hub || n === focus ? C.white : C.fg; c.fillText(n.label, x, y);
+    }
+    c.globalAlpha = 1;
+  }
 }
 
 async function graphsPanel(body){
-  const shows = {neurag: true, bridges: true, archived: true};
-  const ctxOn = {};
-  const phys = loadPhys();
-  const net = el("div", {id:"gnet"}, el("div", {class:"empty", style:"padding:22px"}, T("loading")));
-  const side = el("div", {id:"gside"}, el("div", {class:"hint"}, T("graphs_pick")));
-  const stats = el("span");
-  const search = el("input", {type:"search", placeholder: T("graphs_search")});
-  const boxes = Object.keys(shows).map(k => el("label", {},
-    el("input", {type:"checkbox", checked:"", onchange: ev => { shows[k] = ev.target.checked; apply(); }}),
-    k === "archived" ? null : el("span", {class:"gsw", style:"background:" + GCOL[k === "bridges" ? "bridge" : k]}),
-    T("graphs_" + k)));
-  const legend = el("div", {class:"gleg", title: T("graphs_solo")});
-  const linkBtn = el("button", {class:"gbtn", title: T("graphs_link_hint")}, "⇄ " + T("graphs_link"));
-  const physBtn = el("button", {class:"gbtn"}, "⚙ " + T("graphs_physics"));
-  const fitBtn = el("button", {class:"gbtn"}, "⤢ " + T("graphs_fit"));
-  const physBox = el("div", {class:"gphys", hidden:""});
-  const banner = el("div", {class:"gbanner", hidden:""});
-  body.append(el("div", {class:"graphs"},
-    el("div", {class:"gbar"}, ...boxes, search, linkBtn, physBtn, fitBtn,
-       el("button", {class:"gbtn", onclick: () => render()}, "↻ " + T("graphs_reload")), stats),
-    legend, physBox, banner,
-    el("div", {class:"gwrap"}, net, side)));
-
-  let data;
-  try { await loadVis(); data = await call("graphs"); }
-  catch (e){ net.replaceChildren(el("div", {class:"empty l-err", style:"padding:22px"}, String(e))); return; }
-  if (view !== "graphs" || !net.isConnected) return;     // the user moved on meanwhile
+  const phys = stored("gm_graph_phys", PHYS_DEFAULT);
+  const counts = el("span", {}, T("loading"));
+  const linkBtn = el("button", {class:"ghost", "aria-pressed":"false"}, T("graphs_link"));
+  const fitBtn = el("button", {class:"ghost"}, T("graphs_fit"));
+  const menu = el("aside", {id:"gmenu", "aria-label": T("graphs_menu")});
+  const opener = el("button", {id:"gopen", class:"ghost", "aria-label": T("graphs_menu_open"), title: T("graphs_menu_open"), onclick: () => fold(false)}, "›");
+  const canvas = el("canvas", {role:"img", "aria-label": T("view_graphs")});
+  const search = el("input", {type:"search", placeholder: T("graphs_search"), "aria-label": T("graphs_search")});
+  const note = el("div", {id:"gnote", role:"status", hidden:""}), side = el("section", {id:"gside", hidden:""});
+  const zoomer = el("div", {id:"gzoom"}, el("button", {class:"ghost sq", "aria-label": T("zoom_in"), onclick: () => sky && sky.zoom(1.3)}, "+"),
+                                         el("button", {class:"ghost sq", "aria-label": T("zoom_out"), onclick: () => sky && sky.zoom(.77)}, "−"));
+  function fold(shut){ localStorage.setItem("gm_graph_menu", shut ? "0" : "1"); menu.hidden = shut; opener.hidden = !shut; }
+  fold(localStorage.getItem("gm_graph_menu") === "0");
+  const box = el("div", {id:"gbox"}, canvas, search, note, zoomer, side);
+  body.append(el("div", {class:"gtop"}, el("h1", {}, T("view_graphs")), counts, linkBtn, fitBtn,
+                el("button", {class:"ghost", onclick: () => render()}, T("graphs_reload"))),
+              el("div", {class:"gwrap"}, opener, menu, box));
+  let sky = null, data;
+  try { data = await call("graphs"); }
+  catch (e){ counts.replaceChildren(el("span", {class:"l-err"}, String(e))); return; }
+  if (!canvas.isConnected) return;                       // the user moved on meanwhile
   const m = graphModel(data || {});
-  const counts = el("span", {}, m.counts);
-  stats.replaceChildren(counts);
-  if (data && data.error) m.errors.push(data.error);
-  if (m.errors.length) stats.append(el("span", {class:"l-err"}, "  [!] " + m.errors.join(" | ")));
-  for (const c of m.contexts) ctxOn[c.name] = true;
 
-  net.replaceChildren();
-  for (const n of m.nodes) n.font = labelFont(n, phys);
-  const pos = loadPos();
-  let known = 0;
-  for (const n of m.nodes) if (pos[n.id]){ [n.x, n.y] = pos[n.id]; known++; }
-  // Mostly known: draw as saved, new nodes seeded beside their context.
-  const settled = known >= .9 * m.nodes.length;
-  if (!settled) for (const n of m.nodes){ delete n.x; delete n.y; }
-  seedPositions(m.nodes);
-  for (const n of m.nodes) n.mass = n.hub ? 1 + Math.min(4, n.deg / 8) : 1;
-  for (const e of m.edges) e.baseW = e.width || 1;
-  hubLinks(m, phys).forEach((u, i) => Object.assign(m.edges[i], u));
-  const dsN = new vis.DataSet(m.nodes), dsE = new vis.DataSet(m.edges);
-  const t0 = performance.now();
-  const network = new vis.Network(net, {nodes: dsN, edges: dsE}, {
-    // improvedLayout runs Kamada-Kawai before the physics: seconds of frozen
-    // page on a thousand nodes. The force layout alone is enough.
-    layout: {improvedLayout: false},
-    nodes: {shape: "dot", borderWidth: 1, scaling: {min: 8, max: phys.size, label: {enabled: false}},
-            font: {color: "#c0caf5", size: 12, face: "Segoe UI"}},
-    edges: {color: edgeColor(phys), smooth: false, width: 1, selectionWidth: 2},
-    physics: settled && !phys.live ? false : physOptions(phys),
-    interaction: {hover: true, tooltipDelay: 150, hideEdgesOnDrag: true,
-                  navigationButtons: false},
-    manipulation: {enabled: false, addEdge: (edge, cb) => { cb(null); finishLink(edge.from, edge.to); }},
-  });
-  network.on("stabilizationProgress", p => {
-    counts.textContent = T("graphs_layout") + " " + Math.round(100 * p.iterations / p.total) + "%";
-  });
-  network.on("stabilizationIterationsDone", () => {
-    counts.textContent = m.counts;
-    counts.title = T("graphs_layout") + " " + ((performance.now() - t0) / 1000).toFixed(1) + " s";
-    if (!phys.live) network.setOptions({physics: false});
-    savePos(network);
-    network.fit({animation: {duration: 400}});
-  });
-  // Dragging moves the node alone: waking the whole simulation on a
-  // thousand nodes was the stutter. "Keep moving" is the opt-in for that.
-  network.on("dragEnd", p => { if (p.nodes.length) savePos(network); });
+  // Light by default: the active context, the KB and the bridges. The others are
+  // one click away, and the choice is remembered.
+  const shown = stored("gm_graph_on", {neurag: true, bridges: true, archived: true});
+  for (const g of m.groups) if (shown[g.key] === undefined) shown[g.key] = !!g.active;
+  if (!m.groups.some(g => g.n && shown[g.key] && !["bridges", "archived"].includes(g.key))) for (const g of m.groups) if (g.n) shown[g.key] = true;
 
-  const g = {reload: () => { if (view === "graphs") render(); }, startLink};
-  network.on("click", p => {
-    if (linking){ if (pendingFrom && p.nodes[0] && p.nodes[0] !== pendingFrom) finishLink(pendingFrom, p.nodes[0]); return; }
-    focusOn(p.nodes[0]);
-    graphSide(side, m, p.nodes[0], p.edges[0], g);
-  });
+  sky = new Sky(canvas, m, phys, {visible: n => shown[n.group] && (shown.archived || !n.archived), bridges: () => shown.bridges, pick});
+  const refresh = () => { keep("gm_graph_on", shown); sky.touched = false; sky.show(); drawMenu(); };
+  const reload = () => { if (view === "graphs") render(); };
 
-  // Obsidian-style focus: the picked node and its neighbours stay lit.
-  let lit = null;
-  function focusOn(id){
-    const keep = id ? new Set([id, ...network.getConnectedNodes(id)]) : null;
-    if (!keep && !lit) return;
-    lit = keep;
-    dsN.update(m.nodes.map(n => ({id: n.id,
-      opacity: keep && !keep.has(n.id) ? .12 : (n.archived ? .3 : 1)})));
+  function drawMenu(){
+    const facts = m.groups.reduce((s, g) => s + (shown[g.key] && g.facts || 0), 0);
+    counts.replaceChildren(sky.ns.length + " " + T("graphs_nodes") + ", " + sky.es.length + " " + T("graphs_links_n") + ", " + facts + " " + T("graphs_fact_n"),
+      m.errors.length ? el("span", {class:"l-err"}, "  [!] " + m.errors.join(" | ")) : "");
+    const open = k => { const d = menu.querySelector(`details[data-k="${k}"]`); return d ? d.open : k !== "look"; };
+    const part = (k, title, ...kids) => el("details", {"data-k": k, open: open(k) ? "" : null}, el("summary", {}, title), ...kids);
+    const check = (on, set) => { const i = el("input", {type:"checkbox", onchange: () => set(i.checked)}); i.checked = on; return i; };
+    const ctxs = m.groups.filter(g => !["neurag", "bridges", "archived"].includes(g.key));
+    const row = g => {
+      const i = check(!!shown[g.key], v => { shown[g.key] = v; refresh(); });
+      i.setAttribute("aria-label", g.label);
+      // The name alone shows this context and hides the other ones.
+      const solo = ctxs.includes(g) ? () => { for (const x of ctxs) shown[x.key] = x === g; refresh(); } : () => i.click();
+      return el("div", {class:"gctx"}, i, el("span", {class:"sw", style:"background:" + g.color}),
+        el("button", {onclick: solo, title: ctxs.includes(g) ? T("graphs_solo") : null}, g.label, g.paused ? el("span", {class:"hint"}, " · " + T("ov_paused")) : ""),
+        el("span", {class:"num"}, g.n));
+    };
+    const all = ctxs.every(g => shown[g.key]);
+    const slider = (key, min, max, step, set) => {
+      const out = el("span", {class:"gval"}, phys[key]);
+      const s = el("input", {type:"range", min, max, step, value: phys[key], "aria-label": T("ph_" + key),
+        oninput: () => { phys[key] = Number(s.value); out.textContent = s.value; keep("gm_graph_phys", phys); set(); }});
+      return el("label", {class:"gslide"}, el("span", {}, T("ph_" + key), out), s);
+    };
+    const move = () => sky.wake(), draw = () => sky.paint();
+    menu.replaceChildren(el("div", {class:"ghead"}, T("graphs_menu"),
+        el("button", {class:"ghost sq", "aria-label": T("graphs_menu_close"), title: T("graphs_menu_close"), onclick: () => fold(true)}, "‹")),
+      part("ctx", T("graphs_contexts"),
+        el("div", {class:"gctx"}, check(all, v => { for (const g of ctxs) shown[g.key] = v; refresh(); }), el("span", {}, T("graphs_all"))),
+        ...m.groups.map(row)),
+      part("phys", T("graphs_physics"), slider("repulsion", 5, 200, 5, move), slider("central", 0, 20, .5, move),
+        slider("spring", 20, 300, 10, move), slider("stiff", 1, 30, 1, move), slider("damping", 10, 95, 5, move), slider("hub", 10, 100, 5, move),
+        el("label", {class:"gctx"}, check(phys.live, v => { phys.live = v; keep("gm_graph_phys", phys); sky.wake(); }), T("ph_live"))),
+      part("look", T("ph_look"), slider("edgeW", .2, 6, .2, draw), slider("edgeA", 5, 100, 5, draw), slider("label", 1, 40, 1, draw),
+        slider("font", 30, 300, 10, draw), slider("size", 12, 80, 2, draw)),
+      el("div", {class:"actions"},
+        el("button", {class:"ghost", onclick: () => { for (const n of m.nodes){ delete n.x; delete n.y; } sky.touched = false; sky.show(); }}, T("ph_relayout")),
+        el("button", {class:"ghost", onclick: () => { Object.assign(phys, PHYS_DEFAULT); keep("gm_graph_phys", phys); drawMenu(); sky.wake(); }}, T("ph_reset"))));
   }
 
-  // Visibility only: hiding a node never re-runs the layout, so switching a
-  // context on and off is instant and the map does not move.
-  const visible = n => n.ctx ? !!ctxOn[n.ctx]
-                             : (n.src === "bridges" ? shows.bridges : shows[n.src]) && (shows.archived || !n.archived);
-  function fitVisible(){
-    network.fit({nodes: m.nodes.filter(visible).map(n => n.id), animation: {duration: 400}});
-  }
-  function apply(){
-    lit = null;
-    dsN.update(m.nodes.map(n => ({id: n.id, hidden: !visible(n), opacity: n.archived ? .3 : 1})));
-    dsE.update(m.edges.filter(e => e.src === "bridges").map(e => ({id: e.id, hidden: !shows.bridges})));
-    drawLegend();
-  }
-  function drawLegend(){
-    const solo = name => { for (const k in ctxOn) ctxOn[k] = k === name; apply(); fitVisible(); };
-    const all = Object.values(ctxOn).every(Boolean);
-    const box = (on, change) => { const i = el("input", {type:"checkbox", onchange: change}); i.checked = on; return i; };
-    legend.replaceChildren(el("b", {}, T("graphs_contexts")),
-      el("label", {}, box(all, ev => { for (const k in ctxOn) ctxOn[k] = ev.target.checked; apply(); }), T("graphs_all")),
-      ...m.contexts.map(c => el("label", {class: ctxOn[c.name] ? "" : "off"},
-        box(ctxOn[c.name], ev => { ctxOn[c.name] = ev.target.checked; apply(); }),
-        el("span", {class:"gsw", style:"background:" + c.color}),
-        el("span", {class:"gname", onclick: () => solo(c.name)}, (c.active ? "● " : "") + c.name),
-        el("span", {class:"gcount"}, String(c.concepts || c.facts)))));
+  // ── the panel of the picked node, link or bridge ──
+  const panel = (title, ...kids) => {
+    side.replaceChildren(el("div", {class:"dhead"}, el("div", {}, el("h2", {}, title)),
+      el("button", {class:"ghost sq", "aria-label": T("close"), onclick: () => pick(null)}, "×")), ...kids.filter(Boolean));
+    side.hidden = false; side.scrollTop = 0;
+  };
+  function pick(n, link){
+    if (linking) return n && finishLink(n);
+    sky.focus = n; sky.found = null;
+    side.hidden = true;
+    if (n){ sky.near(n); nodePanel(n); }
+    else {
+      sky.paint();
+      if (link && link.bridge) bridgeEditor(link.bridge);
+      else if (link) panel(link.a.label + " – " + link.b.label, el("div", {class:"hint"}, link.title || ""));
+    }
   }
 
-  // Draw a bridge: drag from a Neuron end to a NeuRAG end (either way round).
-  // From the side panel the start is known: the next clicked node ends it.
-  let linking = false, pendingFrom = null;
-  function startLink(fromId){
-    linking = true;
-    pendingFrom = fromId || null;
-    banner.hidden = false;
-    banner.replaceChildren(fromId ? el("b", {}, m.byId[fromId].label + " → ") : "",
-      T(fromId ? "graphs_link_pick" : "graphs_link_hint"), " ",
-      el("button", {class:"ghost", onclick: stopLink}, T("br_cancel")));
-    linkBtn.classList.add("on");
-    if (!fromId) network.addEdgeMode();
+  function nodePanel(n){
+    const r = n.raw || {}, acts = el("div", {class:"actions"}), facts = el("div", {class:"form"});
+    const near = sky.es.filter(l => l.a === n || l.b === n).map(l => ({o: l.a === n ? l.b : l.a, l}));
+    const end = bridgeEnd(n);
+    if (end) acts.append(el("button", {class:"ghost", onclick: () => startLink(n)}, T(end.side === "neuron" ? "graphs_link_kb" : "graphs_link_neuron")));
+    const what = n.kind === "concept" ? [n.hub ? T("graphs_hub") : T("graphs_concept"), n.group, r.domain]
+      : n.kind === "kb" ? [T("graphs_kb"), r.path, n.archived ? T("graphs_archived_one") : ""] : [];
+    if (n.kind === "concept" && r.facts) loadFacts(n, facts);
+    if (n.kind === "kb") kbActions(n, acts);
+    if (n.kind === "fact" && n.raw) facts.append(factBox(r));
+    if (!n.raw) facts.append(el("div", {class:"hint"}, T("graphs_missing")));
+    panel(n.label, what.length ? el("div", {class:"hint"}, what.filter(Boolean).join(" · ")) : null, acts,
+      near.length ? el("h3", {}, T("graphs_links") + ": " + near.length) : null,
+      el("div", {class:"chips"}, ...near.sort((x, y) => y.o.deg - x.o.deg).slice(0, 40).map(({o, l}) =>
+        el("button", {class:"ghost" + (l.bridge ? " bridge" : ""), title: l.title || "", onclick: () => pick(o)}, o.label))),
+      ...(m.bridgesOf[n.id] || []).map(b => el("button", {class:"ghost", onclick: () => bridgeEditor(b)}, T("br_edit") + ": " + b.neuron + " ↔ " + b.neurag)),
+      facts);
+  }
+  const factBox = f => el("div", {class:"gfact"}, el("small", {}, f.kind + " · #" + f.id + (f.confirmed ? " · ✓" + f.confirmed : "")), f.text);
+  async function loadFacts(n, box){
+    box.replaceChildren(el("h3", {}, T("graphs_facts") + ": " + n.raw.facts), el("div", {class:"hint"}, T("loading")));
+    let r;
+    try { r = await call("node_facts", {context: n.group, concept: n.raw.keyword}); } catch (e){ r = {error: String(e)}; }
+    box.lastChild.remove();
+    box.append(...(r.error ? [el("div", {class:"hint l-err"}, r.error)] : r.facts.map(factBox)));
+  }
+  function kbActions(n, acts){
+    // NeuRAG's own commands, the same its page runs.
+    const runN = async (command, args, label) => {
+      const res = await call("run", {tool: "neurag", command, args});
+      if (res && res.error){ toast(res.error, "err"); return; }
+      toast(label + " — " + T("gr_done_reload"), "ok");
+      setTimeout(reload, 2500);
+    };
+    const name = n.raw.name, nn = el("input", {type:"text", placeholder: T("gr_rename_ph")});
+    const word = T(n.archived ? "gr_restore" : "gr_archive");
+    acts.append(el("button", {class:"ghost", onclick: () => runN("archive", n.archived ? {name, restore: true} : {name}, word)}, word),
+      nn, el("button", {class:"ghost", onclick: () => nn.value.trim() && runN("rename-node", {name, new_name: nn.value.trim()}, T("gr_rename"))}, T("gr_rename")));
+  }
+
+  // Edit or delete one bridge (GM's own store), from the graph.
+  function bridgeEditor(b){
+    const fr = el("input", {type:"text", value: b.rationale || ""}), fw = el("input", {type:"number", step:"0.5", min:"0.5", value: String(b.weight ?? 1)});
+    const done = (r, msg) => { if (r && r.ok){ toast(T(msg), "ok"); reload(); } else toast((r && r.error) || "error", "err"); };
+    const save = el("button", {class:"go small", onclick: async () =>
+      done(await call("bridge_update", {neuron: b.neuron, neurag: b.neurag, rationale: fr.value, weight: fw.value}), "br_saved")}, T("br_save"));
+    const del = el("button", {class:"ghost"}, T("br_delete"));
+    let armed = false;
+    del.addEventListener("click", async () => {
+      if (!armed){ armed = true; del.textContent = T("br_confirm_delete"); del.classList.add("l-err"); return; }
+      done(await call("bridge_remove", {neuron: b.neuron, neurag: b.neurag}), "br_removed");
+    });
+    panel(b.neuron + " ↔ " + b.neurag, el("div", {class:"hint"}, T("intro_bridges_short")), el("label", {}, T("br_rationale"), fr),
+          el("label", {}, T("br_weight"), fw), el("div", {class:"actions"}, save, del));
+  }
+
+  // ── a bridge drawn on the graph: click one end, then the other ──
+  let linking = false, from = null;
+  function startLink(n){
+    linking = true; from = n || null;
+    side.hidden = true;
+    sky.focus = from; sky.paint();
+    note.hidden = false;
+    note.replaceChildren(el("span", {}, from ? from.label + ": " + T("graphs_link_pick") : T("graphs_link_hint")), el("button", {class:"ghost", onclick: stopLink}, T("br_cancel")));
+    linkBtn.setAttribute("aria-pressed", "true");
   }
   function stopLink(){
-    linking = false; pendingFrom = null;
-    banner.hidden = true; linkBtn.classList.remove("on");
-    network.disableEditMode();
+    linking = false; from = null; note.hidden = true;
+    linkBtn.setAttribute("aria-pressed", "false");
   }
-  function finishLink(from, to){
-    const a = bridgeEnd(m.byId[from]), b = bridgeEnd(m.byId[to]);
+  function finishLink(n){
+    if (!from) return startLink(n);
+    const a = bridgeEnd(from), b = bridgeEnd(n);
     stopLink();
     if (!a || !b || a.side === b.side){ toast(T("graphs_link_bad"), "warn"); return; }
-    newBridgeForm(side, a, b, g);
+    newBridgeForm(a.side === "neuron" ? a : b, a.side === "neuron" ? b : a);
   }
+  // Ask for the rationale of a bridge drawn on the graph, then save it.
+  function newBridgeForm(nEnd, kEnd){
+    const fr = el("input", {type:"text"}), msg = el("div", {class:"hint l-err"});
+    const save = el("button", {class:"go small"}, T("br_add"));
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      const r = await call("bridge_add", {neuron: nEnd.name, neurag: kEnd.name, rationale: fr.value});
+      save.disabled = false;
+      if (r && r.ok){ toast(T(r.created ? "br_created" : "br_reinforced"), "ok"); reload(); }
+      else msg.textContent = (r && r.error) || "error";
+    });
+    panel(T("br_add_title"), el("div", {}, nEnd.name + " ↔ " + kEnd.name), el("label", {}, T("br_rationale"), fr), save, msg);
+    fr.focus();
+  }
+
   linkBtn.addEventListener("click", () => linking ? stopLink() : startLink());
-  fitBtn.addEventListener("click", fitVisible);
-
-  // The physics panel: the forces, "keep moving", and the look.
-  const save = () => { try { localStorage.setItem("gm_graph_phys", JSON.stringify(phys)); } catch (_) {} };
-  const slider = (key, min, max, step, onSet) => {
-    const out = el("span", {class:"gval"}, String(phys[key]));
-    const s = el("input", {type:"range", min, max, step, value: String(phys[key])});
-    s.addEventListener("input", () => { phys[key] = Number(s.value); out.textContent = s.value; save(); onSet(); });
-    return el("label", {}, T("ph_" + key), s, out);
-  };
-  // A force changed: the sky moves to its new balance, then stops by itself
-  // unless "keep moving" is on. It used to switch the physics on for good.
-  // On ~1700 nodes a few always stay above minVelocity, so "stabilized" may
-  // never come: the brake is also a clock, 5 s after the last slider move.
-  let brake = null;
-  const stop = () => {
-    clearTimeout(brake); brake = null;
-    if (phys.live) return;
-    network.setOptions({physics: false});
-    savePos(network);
-  };
-  network.on("stabilized", () => { if (brake) stop(); });
-  const settle = () => {
-    network.setOptions({physics: physOptions(phys)});
-    clearTimeout(brake);
-    brake = phys.live ? null : setTimeout(stop, 5000);
-  };
-  const relink = () => dsE.update(hubLinks(m, phys));
-  const relabel = () => dsN.update(m.nodes.map(n => ({id: n.id, font: labelFont(n, phys)})));
-  const resize = () => network.setOptions({nodes: {scaling: {min: 8, max: phys.size}}});
-  const recolor = () => network.setOptions({edges: {color: edgeColor(phys)}});
-  const live = el("input", {type:"checkbox"});
-  live.checked = phys.live;
-  live.addEventListener("change", () => {
-    phys.live = live.checked; save();
-    if (phys.live) network.setOptions({physics: physOptions(phys)});
-    else { network.setOptions({physics: false}); savePos(network); }
-  });
-  physBox.append(el("b", {}, T("graphs_physics")),
-    slider("repulsion", 5, 200, 5, settle), slider("central", 0, 20, .5, settle),
-    slider("spring", 20, 300, 10, () => { relink(); settle(); }), slider("stiff", 1, 30, 1, settle),
-    slider("damping", 10, 95, 5, settle), slider("hub", 10, 100, 5, () => { relink(); settle(); }),
-    el("label", {}, live, T("ph_live")),
-    el("b", {}, T("ph_look")),
-    slider("edgeW", .2, 6, .2, relink), slider("edgeA", 5, 100, 5, recolor),
-    slider("label", 1, 40, 1, relabel), slider("font", 30, 300, 10, relabel),
-    slider("size", 12, 80, 2, resize),
-    el("button", {class:"gbtn", onclick: () => {
-      try { localStorage.removeItem(POS_KEY); } catch (_) {}
-      render(); }}, T("ph_relayout")),
-    el("button", {class:"gbtn", onclick: () => { Object.assign(phys, PHYS_DEFAULT); save(); render(); }}, T("ph_reset")));
-  physBtn.addEventListener("click", () => { physBox.hidden = !physBox.hidden; physBtn.classList.toggle("on", !physBox.hidden); });
-
+  fitBtn.addEventListener("click", () => sky.fit());
   search.addEventListener("input", () => {
     const q = search.value.trim().toLowerCase();
-    network.selectNodes(q ? m.nodes.filter(n => String(n.label).toLowerCase().includes(q)
-                                                && visible(n)).map(n => n.id) : []);
+    sky.found = q ? new Set(sky.ns.filter(n => n.label.toLowerCase().includes(q))) : null;
+    sky.paint();
   });
   search.addEventListener("keydown", ev => {
-    const sel = network.getSelectedNodes();
-    if (ev.key !== "Enter" || !sel.length) return;
-    network.focus(sel[0], {scale: 1.3, animation: true});
-    focusOn(sel[0]);
-    graphSide(side, m, sel[0], null, g);
+    const best = sky.found && [...sky.found].sort((a, b) => a.label.length - b.label.length)[0];
+    if (ev.key !== "Enter" || !best) return;
+    search.value = "";
+    pick(best);
   });
-  drawLegend();
+  drawMenu();
 }
 
 // Short-lived notice in a corner: the outcome of a click, where the eye is.
@@ -2497,10 +2518,11 @@ function applyLang(){
   // gone once render() has replaced #body
   const loadingMsg = document.getElementById("loading-msg");
   if (loadingMsg) loadingMsg.textContent = T("loading_catalog");
-  document.getElementById("cmd-filter").placeholder = T("filter_placeholder");
+  const find = document.getElementById("cmd-filter");
+  find.placeholder = find.ariaLabel = document.getElementById("find-label").title = T("filter_placeholder");
+  for (const b of document.querySelectorAll("#lang-select button")) b.setAttribute("aria-pressed", String(b.dataset.lang === LANG));
   document.getElementById("console-title").textContent = T("console_title");
   applyConsoleCollapsed();
-  document.getElementById("btn-start").textContent = T("btn_start");
   document.getElementById("btn-stop").textContent = T("btn_stop");
   document.getElementById("btn-copy").textContent = T("btn_copy");
   document.getElementById("btn-copy").title = T("copy_hint");
@@ -2512,10 +2534,9 @@ function applyLang(){
   document.getElementById("btn-migrate-dismiss").textContent = T("btn_ignore");
 }
 
-const langSel = document.getElementById("lang-select");
-langSel.value = LANG;
-langSel.addEventListener("change", () => {
-  LANG = langSel.value;
+document.getElementById("lang-select").addEventListener("click", ev => {
+  if (!ev.target.dataset.lang || ev.target.dataset.lang === LANG) return;
+  LANG = ev.target.dataset.lang;
   applyLang();
   // Command descriptions come from the backend already translated: the
   // catalog must be reloaded or they stay in the previous language.
@@ -2523,7 +2544,12 @@ langSel.addEventListener("change", () => {
 });
 
 // The search box lives outside #body, so it survives every render.
-document.getElementById("cmd-filter").addEventListener("input", () => { renderNav(); render(); });
+document.getElementById("cmd-filter").addEventListener("input", () => { menuOf = null; closeDrawer(); renderNav(); render(); });
+
+// A menu closes with a click elsewhere; Escape closes the menu, then the command.
+const closeMenu = () => { menuOf = null; renderNav(); };
+document.getElementById("away").addEventListener("click", closeMenu);
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") menuOf ? closeMenu() : closeDrawer(); });
 
 applyLang();
 loadCatalog();

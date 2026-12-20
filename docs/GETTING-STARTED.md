@@ -92,16 +92,15 @@ were saved.
 
 Open the **Gray Matter** shortcut on the desktop, or run `gray-matter gui`.
 
-| Section | What you do there |
+The bar at the top has the three tools on the left and the views on the right.
+
+| Where | What you do there |
 |---|---|
-| Panoramica | state of the three tools, memory and knowledge counts |
-| Grafi | the memory of every project and the knowledge as one interactive map: each Neuron context in its own colour (the legend switches them on and off; a click on a name shows that context alone), the most-linked concepts of each one outlined and labelled as **Core Concepts**, the open pendings as diamonds. The ⚙ panel tunes the physics (repulsion, border, friction, how close a Core Concept keeps what links to it) and the look (link width and brightness, label size, node size). Drag between the two sides to create a bridge |
-| Comandi operativi | everyday commands, one block per tool |
-| Manutenzione grafo | clean, archive, back up |
-| Manutenzione tool | install, repair, diagnose |
-| Impostazioni | every setting of every tool, explained, with "reset to default" |
-| Bridge | list, filter, create, edit, delete bridges — with the list of available nodes on both sides |
-| Guida e legenda | what every symbol and word means |
+| **Gray Matter**, **Neuron**, **NeuRAG** | the commands of that tool, as cards grouped by use: control, data and search, maintenance, bridge and network, installation, settings. A click on the name also opens them as a menu |
+| **Status** | state of the three tools, memory and knowledge counts, AI clients, connections |
+| **Graphs** | the memory of every project and the knowledge as one interactive map. It opens on the active context: the side menu switches the others on, and a click on a name shows that one alone. The most linked concepts of each context are labelled as **Core Concepts**. A click on a node shows its links and facts. The same menu tunes the physics and the look. **Link** creates a bridge: click a concept, then a knowledge node |
+| **Bridges** | list, filter, create, edit, delete bridges, with the list of available nodes on both sides |
+| **Guide** | what every symbol and word means |
 
 Every command shows what it does, its arguments explained, and the exact command
 line to copy.

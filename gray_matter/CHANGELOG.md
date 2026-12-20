@@ -1,6 +1,19 @@
 # Changelog — Gray Matter
 
 ## Unreleased
+- **New control center.** A dark, steel-like look with the tools in the top bar: a click on one
+  opens the menu of its commands. The commands are cards with a name and an icon, grouped by
+  what they are for; one opens in a panel at the side, with its exact line. The console stays
+  closed until a command runs. Every colour sits in one block of `webgui.html`.
+- **The graph has its own engine**, written in the page: 2,600 nodes move at about 13 ms a step
+  and it stops when the layout is at rest. It opens on the active context, the knowledge base
+  and the bridges; the rest is one click away and the choice is remembered. The side menu
+  closes. `vis-network.min.js` (689 KB) left the package.
+- **The graph data went from 5.8 MB to 0.5 MB**: the facts' text stays in the server, and a node
+  asks for its own when you open it (`node_facts`).
+- **Fixed**: a bridge shows on every context that has its concept, not on the active one only;
+  a link's width follows its weight; a tool switched off by choice reads "paused", without a
+  Start button; the guide is translated into English in full.
 - **On Windows a new install goes to `%LOCALAPPDATA%\Programs\GrayMatterEnvironment`**, the
   documented place of a program installed for one user. A suite already in `%USERPROFILE%` or
   `%LOCALAPPDATA%` stays where it is and is still found.

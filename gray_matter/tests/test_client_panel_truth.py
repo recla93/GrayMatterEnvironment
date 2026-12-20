@@ -62,7 +62,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # What reads them, and from where. Both resolve inside the INSTALLED package.
 ASSETS = {
-    "assets/GM.png": "webgui.py serves it at /logo.png (the header logo)",
+    "assets/GM.png": "webgui.py serves it at /logo.png (the page icon)",
     "assets/gray-matter.ico": "shortcut._resolve_icon() gives the desktop shortcut its icon",
 }
 

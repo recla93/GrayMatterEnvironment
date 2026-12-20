@@ -16,6 +16,7 @@ SoC: questo modulo *descrive* soltanto. Non esegue nulla — l'esecuzione è di
 from __future__ import annotations
 
 import importlib
+import os
 import importlib.util   # esplicito: `import importlib` NON garantisce .util
 
 # Ordine di rendering: dal più grande al più piccolo.
@@ -573,42 +574,112 @@ def doc_for(key: "tuple[str, str]", lang: str = "it") -> "tuple[str, str]":
     return (what_en, when_en) if lang == "en" else (what_it, when_it)
 
 
-# ── Control center sections ─────────────────────────────────────────────
-# The GUI is organised by what you are doing, and inside each section by tool:
-#   ops      = everyday use (start, look, search, add knowledge)
-#   graph    = graph maintenance (clean, archive, migrate, back up)
-#   tools    = tool maintenance (install, repair, diagnose, clients)
-#   settings = settings and connections (knobs, modes, cloud, tunnel)
+# ── Control center: where a command sits, what it is called, its icon ────
+# The page groups a tool's commands by what they are for, in this order.
 SECTIONS = (
-    ("ops",      "Comandi operativi", "Everyday commands"),
-    ("graph",    "Manutenzione grafo", "Graph maintenance"),
-    ("tools",    "Manutenzione tool", "Tool maintenance"),
-    ("settings", "Impostazioni", "Settings"),
+    ("ctl", "Controllo", "Control"),
+    ("dat", "Dati e ricerca", "Data and search"),
+    ("mnt", "Manutenzione", "Maintenance"),
+    ("net", "Bridge e rete", "Bridge and network"),
+    ("ins", "Installazione", "Installation"),
+    ("cfg", "Impostazioni", "Settings"),
 )
-# A command not listed here still shows up: its CLI group decides.
-_SECTION_OF_GROUP = {"lifecycle": "tools", "maintenance": "graph",
-                     "inspect": "ops", "tuning": "settings", "other": "ops"}
-SECTION_OF: "dict[tuple[str, str], str]" = {
-    ("gray-matter", "start"): "ops", ("gray-matter", "stop"): "ops",
-    ("gray-matter", "bridge"): "settings", ("gray-matter", "doctor"): "tools",
-    ("gray-matter", "logs"): "tools", ("gray-matter", "ping"): "tools",
-    ("gray-matter", "bridges"): "graph", ("gray-matter", "promote"): "graph",
-    ("gray-matter", "reap"): "tools",
-    ("neuron", "start"): "ops", ("neuron", "stop"): "ops",
-    ("neuron", "bridge"): "settings", ("neuron", "tunnel"): "settings",
-    ("neuron", "doctor"): "tools",
-    ("neurag", "start"): "ops", ("neurag", "stop"): "ops",
-    ("neurag", "doctor"): "tools", ("neurag", "health"): "tools",
-    ("neurag", "ingest"): "ops", ("neurag", "add-node"): "ops",
-    ("neurag", "add-chunks"): "ops", ("neurag", "chunk"): "ops",
-    ("neurag", "import"): "ops", ("neurag", "confirm"): "ops",
-    ("neurag", "decay"): "graph", ("neurag", "park"): "graph",
-    ("neurag", "unpark"): "graph",
+# command: (section, Italian label, English label, icon). The icon is a key of
+# ICONS in webgui.html, never the same twice in one tool.
+UI: "dict[str, dict[str, tuple[str, str, str, str]]]" = {
+    "gray-matter": {
+        "start":           ("ctl", "Avvia", "Start", "play"),
+        "stop":            ("ctl", "Ferma", "Stop", "stop"),
+        "status":          ("ctl", "Stato", "Status", "gauge"),
+        "ping":            ("ctl", "Risponde?", "Is it alive?", "pulse"),
+        "stats":           ("ctl", "Contatori", "Counters", "bars"),
+        "doctor":          ("ctl", "Controllo salute", "Health check", "shield"),
+        "logs":            ("ctl", "Log", "Log", "lines"),
+        "pending":         ("dat", "In sospeso", "Pending items", "clock"),
+        "gm-neuron":       ("dat", "Chiama Neuron", "Call Neuron", "graph"),
+        "gm-neurag":       ("dat", "Chiama NeuRAG", "Call NeuRAG", "book"),
+        "promote":         ("dat", "Promuovi concetti", "Promote concepts", "up"),
+        "backup":          ("mnt", "Backup", "Backup", "archive"),
+        "knowledge":       ("mnt", "Cura conoscenza", "Knowledge care", "layers"),
+        "reap":            ("mnt", "Processi orfani", "Orphan processes", "trash"),
+        "bridge":          ("net", "Bridge HTTP", "HTTP bridge", "plug"),
+        "bridges":         ("net", "Elenco ponti", "List bridges", "link"),
+        "bridges-transfer": ("net", "Sposta ponti", "Move bridges", "swap"),
+        "cloud":           ("net", "Cloud Turso", "Turso cloud", "cloud"),
+        "install":         ("ins", "Installa", "Install", "down"),
+        "register":        ("ins", "Registra nei client", "Register in clients", "screen"),
+        "link":            ("ins", "Riaggancia tool", "Re-link tools", "loop"),
+        "deregister":      ("ins", "Sgancia tool", "Detach tools", "unlink"),
+        "repair":          ("ins", "Ripara", "Repair", "wrench"),
+        "uninstall":       ("ins", "Disinstalla", "Uninstall", "boxx"),
+        "config":          ("cfg", "Parametri gateway", "Gateway settings", "sliders"),
+        "mode":            ("cfg", "Insieme o separati", "Together or separate", "split"),
+        "collaborate":     ("cfg", "Includi un server", "Include a server", "plus"),
+        "isolate":         ("cfg", "Escludi un server", "Exclude a server", "minus"),
+    },
+    "neuron": {
+        "start":           ("ctl", "Avvia", "Start", "play"),
+        "stop":            ("ctl", "Ferma", "Stop", "stop"),
+        "console":         ("ctl", "Fotografia grafo", "Graph snapshot", "camera"),
+        "doctor":          ("ctl", "Controllo salute", "Health check", "shield"),
+        "manage":          ("mnt", "Gestione grafo", "Manage graph", "graph"),
+        "consolidate":     ("mnt", "Consolida memoria", "Consolidate memory", "layers"),
+        "migrate":         ("mnt", "Migra grafi", "Migrate graphs", "swap"),
+        "bridge":          ("net", "Bridge HTTP", "HTTP bridge", "plug"),
+        "tunnel":          ("net", "Tunnel HTTPS", "HTTPS tunnel", "cloud"),
+        "connect":         ("net", "Collega Turso", "Connect Turso", "database"),
+        "setup":           ("ins", "Installa o aggiorna", "Install or update", "down"),
+        "init":            ("ins", "Collega i client", "Wire the clients", "link"),
+        "register":        ("ins", "Registra diretto", "Register directly", "screen"),
+        "go-standalone":   ("ins", "Esci dal gateway", "Leave the gateway", "exit"),
+        "repair":          ("ins", "Ripara", "Repair", "wrench"),
+        "config":          ("cfg", "Parametri memoria", "Memory settings", "sliders"),
+    },
+    "neurag": {
+        "start":           ("ctl", "Avvia", "Start", "play"),
+        "stop":            ("ctl", "Ferma", "Stop", "stop"),
+        "status":          ("ctl", "Stato", "Status", "gauge"),
+        "doctor":          ("ctl", "Ambiente", "Environment", "shield"),
+        "health":          ("ctl", "Integrità vault", "Vault integrity", "pulse"),
+        "query":           ("dat", "Cerca", "Search", "search"),
+        "recall":          ("dat", "Cerca ovunque", "Search everywhere", "globe"),
+        "related":         ("dat", "Nodi collegati", "Related nodes", "graph"),
+        "tree":            ("dat", "Albero dei nodi", "Node tree", "tree"),
+        "ingest":          ("dat", "Importa cartella", "Import folder", "down"),
+        "import":          ("dat", "Importa da mappa", "Import from map", "layers"),
+        "chunk":           ("dat", "Prova i chunk", "Try chunking", "cut"),
+        "add-node":        ("dat", "Aggiungi nodo", "Add node", "plus"),
+        "add-chunks":      ("dat", "Aggiungi chunk", "Add chunks", "addlines"),
+        "confirm":         ("dat", "Conferma insieme", "Confirm together", "link"),
+        "reindex":         ("mnt", "Ricalcola vettori", "Recompute vectors", "swap"),
+        "archive":         ("mnt", "Archivia nodo", "Archive node", "archive"),
+        "park":            ("mnt", "Parcheggia inattivi", "Park inactive", "clock"),
+        "unpark":          ("mnt", "Riattiva nodo", "Wake node", "up"),
+        "decay":           ("mnt", "Indebolisci legami", "Weaken links", "drop"),
+        "rename-node":     ("mnt", "Rinomina nodo", "Rename node", "pencil"),
+        "remove-node":     ("mnt", "Elimina nodo", "Delete node", "trash"),
+        "register":        ("ins", "Registra diretto", "Register directly", "screen"),
+        "deregister":      ("ins", "Togli dai client", "Remove from clients", "unlink"),
+        "go-standalone":   ("ins", "Esci dal gateway", "Leave the gateway", "exit"),
+        "repair":          ("ins", "Ripara", "Repair", "wrench"),
+        "uninstall":       ("ins", "Disinstalla", "Uninstall", "boxx"),
+        "config":          ("cfg", "Embedding e chunk", "Embedding and chunks", "sliders"),
+    },
 }
+# A command not listed yet still shows up: its CLI group and its own name.
+_SECTION_OF_GROUP = {"lifecycle": "ins", "maintenance": "mnt",
+                     "inspect": "ctl", "tuning": "cfg", "other": "dat"}
+# It can delete data: shown in red, with a warning.
+DANGER = {("gray-matter", "uninstall"), ("gray-matter", "repair"), ("neuron", "repair"),
+          ("neurag", "uninstall"), ("neurag", "repair"), ("neurag", "remove-node")}
 
 
-def section_of(tool: str, command: str, group: str) -> str:
-    return SECTION_OF.get((tool, command)) or _SECTION_OF_GROUP.get(group, "ops")
+def ui_of(tool: str, command: str, group: str, lang: str = "it") -> dict:
+    """{section, label, icon, danger} of a command, for the control center."""
+    section, it, en, icon = UI.get(tool, {}).get(command) or (
+        _SECTION_OF_GROUP.get(group, "dat"), command, command, "terminal")
+    return {"section": section, "label": en if lang == "en" else it, "icon": icon,
+            "danger": (tool, command) in DANGER}
 
 
 # Arguments the form never shows: machine output for the control center itself.
@@ -809,6 +880,13 @@ ENVIRONMENTS = (
 )
 
 
+def paused_subservers() -> set:
+    """Sub-servers the gateway leaves off even when installed. NeuRAG is paused
+    since 2026-12-02: the models did not use it and its worker cost ~700 MB;
+    GM_WITH_NEURAG=1 brings it back (the installers honour the same switch)."""
+    return set() if os.environ.get("GM_WITH_NEURAG") == "1" else {"neurag"}
+
+
 def _version(module: str) -> str:
     """La versione che il CODICE dichiara, e solo in mancanza quella del dist-info.
 
@@ -953,7 +1031,7 @@ def environments(lang: str = "it") -> list[dict]:
             c["help"] = what or c["help"]
             c["when"] = when
             c["interactive"] = key in INTERACTIVE
-            c["section"] = section_of(env["key"], c["name"], c["group"])
+            c.update(ui_of(env["key"], c["name"], c["group"], lang))
             c["args"] = [a for a in c["args"] if a["dest"] not in GUI_HIDDEN_ARGS]
             for a in c["args"]:
                 a["doc"] = arg_doc(env["key"], c["name"], a["dest"], lang) or a["help"]
@@ -980,6 +1058,7 @@ def environments(lang: str = "it") -> list[dict]:
         if not version and gme and gme.get("version"):
             version = gme["version"]
         
+        order = {name: i for i, name in enumerate(UI.get(env["key"], {}))}
         out.append({
             "key": env["key"], "label": env["label"],
             "subtitle": env["subtitle_en"] if lang == "en" else env["subtitle"],
@@ -987,9 +1066,8 @@ def environments(lang: str = "it") -> list[dict]:
             "venv": gme.get("venv") if gme else None,
             "python": python_path,
             "linked_to": gme.get("linked_to") if gme else None,
-            "commands": sorted(commands, key=lambda c: (
-                [g[0] for g in GROUPS].index(c["group"])
-                if c["group"] in [g[0] for g in GROUPS] else 99, c["name"])),
+            # In the order of UI: the first commands of a section are the everyday ones.
+            "commands": sorted(commands, key=lambda c: (order.get(c["name"], len(order)), c["name"])),
             "error": error or (gme.get("error") if gme else None),
         })
     return out

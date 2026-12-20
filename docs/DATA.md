@@ -227,7 +227,7 @@ Bridges are created only on purpose — `gray_matter_bridge`, `gray-matter promo
 or the control center — never by a pulse or a flash. Showing a bridge reinforces
 its weight (+1, capped at 1000); unused bridges decay during idle periods (weight
 -1 after 7 days unused, removed below 1.0). See them with `gray-matter bridges`
-or in the control center's **Bridge** view.
+or in the control center's **Bridges** view.
 
 ---
 

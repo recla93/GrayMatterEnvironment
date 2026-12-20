@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 import traceback
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 
 from gray_matter import catalog
@@ -227,6 +227,7 @@ class Api:
         self._lock = threading.Lock()
         self._procs: dict[str, subprocess.Popen] = {}
         self._running: dict[str, str] = {}     # key -> etichetta mostrata
+        self._facts: dict[str, list] = {}     # context -> active facts, kept by graphs() for node_facts()
 
     # -- log ---------------------------------------------------------------
     def _emit(self, line: str, tag: str = "") -> None:
@@ -855,6 +856,8 @@ class Api:
                     if st in ("alive", "sleeping"):
                         health["status"] = "running" if st == "alive" else "sleeping"
                         via = "gateway"
+            if not via and env["key"] in catalog.paused_subservers():
+                health["status"] = "paused"          # off by choice: no Start button
 
             tools.append({
                 "key": env["key"],
@@ -941,29 +944,67 @@ class Api:
             names.append(m.group(1))
         return names, active
 
+    def _neuron_export(self, context: str) -> dict:
+        return self._tool_json("gm-neuron", "export", {"context": context} if context else {})
+
     def graphs(self, _args: str = "") -> dict:
-        """The graphs for the Graphs panel: every Neuron context (concepts,
-        links, facts), NeuRAG nodes (with layer) and links, GM's bridges.
-        `neuron` stays the active context alone, for older pages."""
-        names, active = self._neuron_contexts()
-        contexts = {}
-        for name in names:
-            g = self._tool_json("gm-neuron", "export", {"context": name})
-            g.pop("episodes", None)        # the panel draws no episode: half the payload
-            if g.get("error") or g.get("nodes") or any(f.get("status") == "active" for f in g.get("facts") or []):
-                contexts[name] = g
-        out: dict = {"ok": True, "active_context": active, "neuron_contexts": contexts,
-                     "neuron": contexts.get(active) or self._tool_json("gm-neuron", "export", {}),
-                     "neurag": self._tool_json("gm-neurag", "knowledge_link_graph",
-                                               {"format": "json"})}
+        """The graphs for the Graphs panel: every Neuron context (concepts and
+        links), NeuRAG nodes (with layer) and links, GM's bridges.
+
+        The facts' texts stay here: on 2,500 concepts they and the fields the page
+        never draws were 5.5 MB of 5.8 (2026-12-19). A concept carries how many it
+        has, and `node_facts` gives them when it is opened. `facts` holds the few
+        that are nodes themselves: open pendings and the ends of a bridge."""
+        from gray_matter import bridges as _bridges
         try:
-            from gray_matter import bridges as _bridges
-            out["bridges"] = [{k: b.get(k) for k in
-                               ("neuron", "neurag", "rationale", "weight", "promoted")}
-                              for b in _bridges.all_bridges()]
+            bridges = [{k: b.get(k) for k in ("neuron", "neurag", "rationale", "weight", "promoted")}
+                       for b in _bridges.all_bridges()]
         except Exception as e:  # noqa: BLE001 — store unreadable: the other two still show
-            out["bridges"] = {"error": str(e)}
-        return out
+            bridges = {"error": str(e)}
+        ends = {str(b["neuron"])[1:] for b in bridges if str(b["neuron"]).startswith("#")} \
+            if isinstance(bridges, list) else set()
+        names, active = self._neuron_contexts()
+        contexts, shown, texts = {}, {}, {}
+        for name in names or [""]:
+            g = self._neuron_export(name)
+            name = name or "neuron"          # no listing: a lone, unnamed graph or its error
+            if g.get("error"):
+                contexts[name] = {"error": g["error"]}
+                continue
+            facts = g.get("facts") or []
+            live = [f for f in facts if f.get("status") == "active"]
+            if not g.get("nodes") and not live:
+                continue
+            texts[name] = live
+            count = Counter(c for f in live for c in {str(c).lower() for c in f.get("concepts") or []})
+            contexts[name] = {
+                "facts": len(live),
+                "nodes": [{"keyword": n["keyword"], "domain": n.get("domain") or "",
+                           "facts": count[n["keyword"].lower()]} for n in g.get("nodes") or []],
+                "links": [{k: ln.get(k) for k in ("source", "target", "link_type", "weight", "rationale")}
+                          for ln in g.get("links") or []]}
+            for f in facts:
+                if f["id"] in ends or (name == "pending" and f.get("status") == "active"):
+                    shown[f["id"]] = {"id": f["id"], "kind": f.get("kind"), "text": f.get("text"),
+                                      "concepts": f.get("concepts") or [], "context": name}
+        self._facts = texts
+        return {"ok": True, "active_context": active, "neuron_contexts": contexts, "facts": shown,
+                "neurag": self._tool_json("gm-neurag", "knowledge_link_graph", {"format": "json"}),
+                "bridges": bridges}
+
+    def node_facts(self, args: str = "") -> dict:
+        """The active facts of one concept ({"context", "concept"}), newest first."""
+        req = _req(args)
+        ctx, concept = str(req.get("context") or ""), str(req.get("concept") or "").lower()
+        facts = self._facts.get(ctx)
+        if facts is None:                    # the page outlived this server
+            g = self._neuron_export("" if ctx == "neuron" else ctx)
+            if g.get("error"):
+                return {"error": g["error"]}
+            facts = [f for f in g.get("facts") or [] if f.get("status") == "active"]
+        mine = [f for f in facts if concept in (str(c).lower() for c in f.get("concepts") or [])]
+        mine.sort(key=lambda f: str(f.get("created_at") or ""), reverse=True)
+        return {"ok": True, "facts": [{k: f.get(k) for k in ("id", "kind", "text", "confirmed")} for f in mine]}
 
     # -- bridges (advanced editing) -----------------------------------------
     # The bridge store is GM's own (bridges.db), so GM edits it directly; the
@@ -1351,14 +1392,6 @@ def _build_server(api: Api):
                     self._send(200, logo.read_bytes(), "image/png")
                 except OSError:
                     self._send(404, b"", "image/png")   # header hides it via onerror
-                return
-            # Vendored, so the Graphs view works offline (no CDN).
-            if self.path.split("?", 1)[0] == "/vis-network.min.js":
-                lib = Path(__file__).with_name("assets") / "vis-network.min.js"
-                try:
-                    self._send(200, lib.read_bytes(), "text/javascript; charset=utf-8")
-                except OSError:
-                    self._send(404, b"", "text/javascript")
                 return
             self._send(200, holder["html"].encode("utf-8"), "text/html; charset=utf-8")
 

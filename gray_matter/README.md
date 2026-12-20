@@ -310,7 +310,7 @@ gray_matter/
 ├── shortcut.py        # Desktop shortcut creation (cross-platform: .lnk/.command/.desktop)
 ├── cli.py             # CLI entry point (24+ commands, argparse)
 ├── webgui.py          # Control center: local HTTP server + Api (window via pywebview, or the browser)
-├── webgui.html        # Control center page (sections, graph view, IT/EN)
+├── webgui.html        # Control center page (tools, graph engine, IT/EN)
 ├── bridge.py          # HTTP bridge for remote connectors (ChatGPT, Perplexity)
 ├── _env.py            # Credential sanitization (shared with Neuron/NeuRAG)
 └── tests/             # Test suite

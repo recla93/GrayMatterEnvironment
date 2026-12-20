@@ -25,6 +25,7 @@ from mcp.server.models import InitializationOptions
 from mcp.types import Tool, TextContent
 
 from gray_matter import __version__
+from gray_matter.catalog import paused_subservers
 from gray_matter.cache import ContextCache
 from gray_matter.registry import Registry
 from gray_matter import settings as _settings
@@ -1040,13 +1041,6 @@ async def _ensure_schemas(server) -> None:
 
 
 _SUBSERVER_MODULES = {"neuron": "neuron.server", "neurag": "neurag.server"}
-
-
-def paused_subservers() -> set:
-    """Sub-servers the gateway leaves off even when installed. NeuRAG is paused
-    since 2026-12-02: the models did not use it and its worker cost ~700 MB;
-    GM_WITH_NEURAG=1 brings it back (the installers honour the same switch)."""
-    return set() if os.environ.get("GM_WITH_NEURAG") == "1" else {"neurag"}
 
 
 def detect_subservers() -> list[str]:
