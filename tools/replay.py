@@ -13,7 +13,7 @@ own fresh copy of the live graphs (read with the SQLite backup API, mode=ro: a
 recall counts showings, the real memory is never touched) with its own code.
 
 The messages and recalls are the user's: they are written next to the copies, in
-a temp folder printed at the end, never into the repo. The report is numbers:
+a temp folder printed at the end (a later run deletes it after a day), never into the repo. The report is numbers:
 messages changed, characters per message, fact ids gained / lost, notes, and
 procedures shown.
 
@@ -35,6 +35,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -173,7 +174,27 @@ def compare(before: dict, after: dict) -> dict:
     }
 
 
+def sweep(root: Path, max_age_s: float = 86400) -> None:
+    """Delete replay folders older than a day: a killed run (the gate's timeout)
+    never reaches its own cleanup. A younger one may belong to a run in progress."""
+    for d in root.glob("gm-replay-*"):
+        try:
+            old = time.time() - d.stat().st_mtime > max_age_s
+        except OSError:
+            continue
+        if old:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def selftest() -> None:
+    with tempfile.TemporaryDirectory() as t:
+        old, new, other = (Path(t) / n for n in ("gm-replay-old", "gm-replay-new", "keep"))
+        for d in (old, new, other):
+            (d / "graphs").mkdir(parents=True)
+        for d in (old, other):
+            os.utime(d, (0, 0))
+        sweep(Path(t))
+        assert (old.exists(), new.exists(), other.exists()) == (False, True, True)
     b = {"a": "facts: [fix] x (k) #0a1b2c3d", "b": "facts: [fix] y (k) #11111111", "c": "no facts"}
     a = {"a": "facts: [fix] x (k) #0a1b2c3d ↳#22222222: z", "b": "nothing", "c": "no facts"}
     r = compare(b, a)
@@ -201,6 +222,8 @@ def main(argv=None) -> int:
         selftest()
         return 0
     sys.stdout.reconfigure(encoding="utf-8")
+    sweep(Path(tempfile.gettempdir()))
+    subprocess.run(["git", "worktree", "prune"], cwd=REPO, capture_output=True)
     tmp = Path(tempfile.mkdtemp(prefix="gm-replay-"))
     msgs = messages(a.limit)
     (tmp / "messages.json").write_text(json.dumps(msgs, ensure_ascii=False), encoding="utf-8")
@@ -229,6 +252,9 @@ def main(argv=None) -> int:
             sides[side], lat[side] = d["recalls"], latency(d["ms"])
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(ref_tree)], cwd=REPO, capture_output=True)
+        # The messages and the recalls stay, to be read; the graph copies are the weight.
+        for side in ("before", "after"):
+            shutil.rmtree(tmp / side, ignore_errors=True)
     r = compare(sides["before"], sides["after"])
     r.update(ref=a.data_after or a.ref, folder=str(tmp), latency_ms=lat)
     emptied = r["emptied"] > EMPTIED_MAX * max(r["had_facts"], 1)

@@ -50,7 +50,11 @@ if __name__ == "__main__" and os.environ.get("PYTHONHASHSEED") != "0":
     # Ties in the ranking follow set order, i.e. str hashing: two identical runs
     # differed by a found fact. A fixed seed makes a number comparable to the last.
     import subprocess
-    sys.exit(subprocess.call([sys.executable, *sys.argv], env={**os.environ, "PYTHONHASHSEED": "0"}))
+    # The temp folder belongs to this parent: when the child is gone no database is
+    # open, so Windows lets it go. 625 of them were left in TEMP (2026-12-21).
+    with tempfile.TemporaryDirectory(prefix="neuron-bench-", ignore_cleanup_errors=True) as _d:
+        sys.exit(subprocess.call([sys.executable, *sys.argv], env={
+            **os.environ, "PYTHONHASHSEED": "0", "TMPDIR": _d, "TEMP": _d, "TMP": _d}))
 
 _TMP = tempfile.mkdtemp(prefix="neuron-bench-")
 # Before importing neuron: the graph dir, turns.jsonl and backups all follow it.
